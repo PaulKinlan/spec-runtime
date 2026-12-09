@@ -497,7 +497,7 @@
     </main>
 
     <footer>
-      Deploy this directory to any static host (GitHub Pages, Cloudflare Pages, Netlify) or serve locally with <code>npm run serve:standalone</code> inside <code>experiments/spec-runtime</code>.
+      Deploy this directory to any static host (GitHub Pages, Cloudflare Pages, Netlify) or serve locally with <code>npm run serve:standalone</code>.
     </footer>
   </div>
 
@@ -505,7 +505,7 @@
     const origin = location.origin && location.origin !== "null" ? location.origin : "http://127.0.0.1:4173";
     const cliCode = document.getElementById("cli-command");
     cliCode.textContent = origin === "https://spec-runtime-standalone.kinlan-test.workers.dev"
-      ? "cd experiments/spec-runtime && npm run demo"
+      ? "npm run demo"
       : `node src/cli.js --chrome-for-testing --port=4174 --auto-grant --allow-host-synthesis --open-workbench --target-url=${origin}/ --allow-origin=${origin}`;
 
     const hasCdpBridge = typeof window.__specRuntimeCall === "function" || typeof window.api !== "undefined";

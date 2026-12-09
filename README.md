@@ -1,12 +1,12 @@
-# Spec Runtime Experiment (Interceptium/CDP + Narrow Hardware & OS Transports)
+# Spec Runtime (Interceptium/CDP + Narrow Hardware & OS Transports)
 
-A local, runnable prototype implementing [06-runtime-capability-synthesis.md](../../docs/dev-trials/06-runtime-capability-synthesis.md), [07-webidl-api-studio-and-spec-labs.md](../../docs/dev-trials/07-webidl-api-studio-and-spec-labs.md) (WebIDL API Studio, Spec Labs, full 8-layer A–H native capability catalog & backlog, and Chrome DevRel DX Friction Log), and [browserless.md](../../content/posts/browserless.md), powered by **Vercel AI SDK 7 (`ai@^7.0.173`, `@ai-sdk/*@^4.0`)**.
+A local, runnable prototype implementing [06-runtime-capability-synthesis.md](./docs/06-runtime-capability-synthesis.md), [07-webidl-api-studio-and-spec-labs.md](./docs/07-webidl-api-studio-and-spec-labs.md) (WebIDL API Studio, Spec Labs, full 8-layer A–H native capability catalog & backlog, and Chrome DevRel DX Friction Log), and [How Might a Browser Be Developed?](https://aifoc.us/how-might-a-browser-be-developed/), powered by **Vercel AI SDK 7 (`ai@^7.0.173`, `@ai-sdk/*@^4.0`)**.
 
 Pages declare missing capabilities using inert `<script type="text/spec">` blocks, SRI-pinned `<link rel="capability-spec" integrity="sha384-...">`, lazy `<link rel="spec" data-mount="window.PressureObserver">`, or zero-declaration calls to `window.api.*`. An Interceptium-style CDP proxy (`Fetch.enable` response hook + `Runtime.addBinding` + `Runtime.evaluate`) streams synthesis stages, reasoning deltas, and generated JS via Vercel AI SDK 7 `streamText()` to both the CLI terminal and an in-browser **Live Activity HUD** (`/api/events` SSE), alongside an interactive **Synthesis Model Switcher** (`/api/config`) and **Show Experiment Code** inspector (`/api/demo-source`).
 
 ## Mental Model: What is a Transport? (Runtime JS vs. Host Node Code)
 
-This workbench separates untrusted browser JavaScript from trusted host code across a **Two-Half Security Split** (see [08-transports-and-runtime-boundaries.md](../../docs/dev-trials/08-transports-and-runtime-boundaries.md) and [07-webidl-api-studio-and-spec-labs.md](../../docs/dev-trials/07-webidl-api-studio-and-spec-labs.md)):
+This workbench separates untrusted browser JavaScript from trusted host code across a **Two-Half Security Split** (see [08-transports-and-runtime-boundaries.md](./docs/08-transports-and-runtime-boundaries.md) and [07-webidl-api-studio-and-spec-labs.md](./docs/07-webidl-api-studio-and-spec-labs.md)):
 
 - **Synthesized at runtime inside Chrome:** Browser-side WebIDL shims (`navigator.*`, `window.*`, `window.api.*`), pure-software browser primitives (`transport: "pure-js"`), CSS Paint Worklets / HTML-in-Canvas wrappers, and simulated HTTP response header policies (`evaluateCustomResponseHeaders`) are built on demand and run strictly inside Chrome's renderer sandbox.
 - **Pre-written in Node (18 Built-In Transports) + Opt-In Modular Runtime Host Synthesis:** Any access to OS frameworks, Bluetooth, files, clipboard, mDNS, DNS, or native helpers crosses CDP (`Runtime.addBinding`) or direct HTTP (`POST /api/transport-call`) into a registered **Transport** module in `src/transports/*.js`. Built-in transports enforce origin allowlists, per-origin consent (`npm run start:auto` or the in-browser Consent Action Banner), transient `userActivation`, cooldowns, quantization, path jailing, and command blocklists. With `--allow-host-synthesis` (`npm run start:auto-host`), engineers can also draft, statically audit, 3-OS dry-run, explicitly approve, hot-mount, and export constrained `ctx.*` host transports (`src/host-primitives.js`, `src/host-synthesizer.js`, `/api/host-transports/*`) including `host-battery-health`, `host-system-locale`, `host-disk-pressure`, and `host-dns-lookup`.
@@ -15,10 +15,21 @@ This workbench separates untrusted browser JavaScript from trusted host code acr
 ## Quickstart
 
 ```bash
-cd experiments/spec-runtime
 npm install
 npm run build-helpers
 npm test
+
+# Launch Chrome for Testing with public Cloudflare Workers 5x5 demos (Tab 1) + Workbench Live Stream on :4174 (Tab 2)
+npm run demo
+
+# Deterministic offline fallback against the public 5x5 demos + Workbench
+npm run demo:mock
+
+# Launch Workbench Live Stream directly on http://127.0.0.1:4174/?inspector=stream
+npm run demo:workbench
+
+# Launch local standalone static apps (:4173, run npm run serve:standalone first) + Workbench (:4174)
+npm run demo:local
 
 # Show full CLI usage, options, and detailed topic guides (models, demos, transports, host-synthesis, security, origin-trial, environment, examples, all)
 node src/cli.js --help
@@ -73,7 +84,7 @@ Set `--provider=<name>`, `--model=<alias-or-id>` (or `SPEC_LLM_PROVIDER` / `SPEC
 
 ## 18 Host Transports (Layers A–H + Windows/Linux Specialists) & 6 Swift Helpers
 
-All **18 narrow host transports** live under `src/transports/` (16 macOS/cross-OS transports across Layers A–H plus 2 Windows/Linux platform-specialist transports with cross-host simulation), backed by **6 optional macOS Swift helpers** compiled via `npm run build-helpers` (`src/build-helpers.js` -> `.cache/bin/`), alongside **24 built-in WebIDL starter templates** (18 host transports + 6 pure-software browser primitives). See [07-webidl-api-studio-and-spec-labs.md](../../docs/dev-trials/07-webidl-api-studio-and-spec-labs.md#3-eight-layer-macos-hardware-os--native-app-layer-integrations-catalog) for the complete Layer A–H specification, Windows/Linux specialist design, pure-software primitives, and remaining native helper backlog.
+All **18 narrow host transports** live under `src/transports/` (16 macOS/cross-OS transports across Layers A–H plus 2 Windows/Linux platform-specialist transports with cross-host simulation), backed by **6 optional macOS Swift helpers** compiled via `npm run build-helpers` (`src/build-helpers.js` -> `.cache/bin/`), alongside **24 built-in WebIDL starter templates** (18 host transports + 6 pure-software browser primitives). See [07-webidl-api-studio-and-spec-labs.md](./docs/07-webidl-api-studio-and-spec-labs.md#3-eight-layer-macos-hardware-os--native-app-layer-integrations-catalog) for the complete Layer A–H specification, Windows/Linux specialist design, pure-software primitives, and remaining native helper backlog.
 
 | Layer / Platform | Host Transport(s) (`src/transports/`) | Compiled macOS Swift Helper (`helpers/`) | Key Boundary / Guard |
 | --- | --- | --- | --- |
@@ -118,4 +129,18 @@ All **18 narrow host transports** live under `src/transports/` (16 macOS/cross-O
 
 ## Standalone Deployable Web Apps (`standalone-apps/`)
 
-Five completely independent static web applications (`pulse-cadence`, `quiet-breath`, `lumen-folio`, `frame-governor`, and `studio-deck`, plus the portal `standalone-apps/index.html`) live under [`standalone-apps/`](./standalone-apps/README.md) with zero references to `workbench.js`, `shared.css`, or workbench HTTP endpoints. Serve them on an isolated static origin (`npm run serve:standalone` -> `http://127.0.0.1:4173`) or deploy them online, then launch Chrome with `--target-url=... --allow-origin=...` so Spec Runtime synthesizes their capabilities dynamically over CDP.
+Five completely independent static web applications implemented across all **5 synthesis mechanisms** (**5 × 5 = 25 standalone demo pages**, plus `pulse-cadence`, `quiet-breath`, `lumen-folio`, `frame-governor`, and `studio-deck` defaults and the portal `standalone-apps/index.html`) live under [`standalone-apps/`](./standalone-apps/README.md) with zero references to `workbench.js`, `shared.css`, or workbench HTTP endpoints.
+
+They are deployed publicly on Cloudflare Workers at `https://spec-runtime-standalone.kinlan-test.workers.dev/` (`wrangler.standalone.jsonc`): run `npm run demo` (or `npm run demo:mock`) to attach Chrome for Testing + local host transports + the live Workbench stream side-by-side, `npm run verify:public:live` to run end-to-end verification against the public HTTPS origin, or `npm run serve:standalone` (`http://127.0.0.1:4173`) + `npm run demo:local` for a local external origin.
+
+## Architecture & Design Docs
+
+- [docs/README.md](./docs/README.md) — Track overview and thesis links
+- [docs/01-proxy-and-cdp-harness.md](./docs/01-proxy-and-cdp-harness.md) — Proxy & Interceptium CDP harness design
+- [docs/02-changing-the-renderer.md](./docs/02-changing-the-renderer.md) — Tiered renderer/CSS/DOM substrate exploration
+- [docs/03-native-escape-hatch.md](./docs/03-native-escape-hatch.md) — Narrow OS & hardware transports boundary model
+- [docs/04-test-matrix-and-labs-plan.md](./docs/04-test-matrix-and-labs-plan.md) — Evaluation matrix & engineering labs plan
+- [docs/05-llm-spec-prototyping-targets.md](./docs/05-llm-spec-prototyping-targets.md) — Multi-engine WebIDL -> engine graduation targets
+- [docs/06-runtime-capability-synthesis.md](./docs/06-runtime-capability-synthesis.md) — Runtime synthesis pipeline (`text/spec`, SRI, lazy Proxy, `window.api.*`)
+- [docs/07-webidl-api-studio-and-spec-labs.md](./docs/07-webidl-api-studio-and-spec-labs.md) — WebIDL Studio, Spec Labs, 8-layer A–H catalog & DevRel DX loop
+- [docs/08-transports-and-runtime-boundaries.md](./docs/08-transports-and-runtime-boundaries.md) — Transports, Two-Half Security Split, and constrained runtime host synthesis

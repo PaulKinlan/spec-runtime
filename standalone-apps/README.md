@@ -19,7 +19,7 @@ Every file under `standalone-apps/` is completely decoupled from the workbench U
 
 ## Quick Launch (Chrome for Testing + Workbench Side-by-Side)
 
-From `experiments/spec-runtime`:
+From the repository root:
 
 ```bash
 # Public Workers demos (Tab 1) + local Workbench Live Stream on :4174 (Tab 2)
@@ -40,14 +40,12 @@ npm run demo:workbench
 Start the plain static HTTP server (defaults to `http://127.0.0.1:4173`, serving static assets only):
 
 ```bash
-cd experiments/spec-runtime
 npm run serve:standalone
 ```
 
 In a second terminal, launch Spec Runtime Chrome pointed at that standalone origin:
 
 ```bash
-cd experiments/spec-runtime
 node src/cli.js --mock --auto-grant --allow-host-synthesis \
   --target-url=http://127.0.0.1:4173/ \
   --allow-origin=http://127.0.0.1:4173
@@ -70,13 +68,12 @@ This directory is configured via `../wrangler.standalone.jsonc` as a static-asse
 Attach local Spec Runtime Chrome + local hardware transports directly to the live HTTPS origin:
 
 ```bash
-cd experiments/spec-runtime
 node src/cli.js --auto-grant --allow-host-synthesis \
   --target-url=https://spec-runtime-standalone.kinlan-test.workers.dev/ \
   --allow-origin=https://spec-runtime-standalone.kinlan-test.workers.dev
 ```
 
-Re-deploy or run automated public HTTPS E2E checks from `experiments/spec-runtime`:
+Re-deploy or run automated public HTTPS E2E checks from the repository root:
 
 ```bash
 npm run deploy:standalone

@@ -255,7 +255,7 @@ export function formatMainHelp({ env = process.env } = {}) {
       22,
     ),
     "",
-    "NPM SHORTCUTS (from experiments/spec-runtime/)",
+    "NPM SHORTCUTS",
     "  npm run demo | npm run demo:mock | npm run demo:workbench | npm run demo:local",
     "  npm start | npm run start:mock | npm run start:auto | npm run start:auto-host",
   ];

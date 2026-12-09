@@ -1,9 +1,20 @@
 {
-  "name": "spec-runtime-experiment",
+  "name": "spec-runtime",
   "version": "0.1.0",
   "private": true,
   "description": "Interceptium/CDP + LLM runtime WebIDL capability synthesis prototype across hardware transports",
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PaulKinlan/spec-runtime.git"
+  },
+  "homepage": "https://github.com/PaulKinlan/spec-runtime#readme",
+  "bugs": {
+    "url": "https://github.com/PaulKinlan/spec-runtime/issues"
+  },
   "scripts": {
     "demo": "node src/cli.js --chrome-for-testing --port=4174 --auto-grant --allow-host-synthesis --open-workbench --target-url=https://spec-runtime-standalone.kinlan-test.workers.dev/ --allow-origin=https://spec-runtime-standalone.kinlan-test.workers.dev --allow-origin=http://127.0.0.1:4173",
     "demo:mock": "node src/cli.js --chrome-for-testing --port=4174 --mock --auto-grant --allow-host-synthesis --open-workbench --target-url=https://spec-runtime-standalone.kinlan-test.workers.dev/ --allow-origin=https://spec-runtime-standalone.kinlan-test.workers.dev --allow-origin=http://127.0.0.1:4173",
@@ -14,7 +25,7 @@
     "start:auto": "node src/cli.js --auto-grant",
     "start:auto-host": "node src/cli.js --mock --auto-grant --allow-host-synthesis",
     "serve:standalone": "node src/standalone-server.js",
-    "deploy:standalone": "npx --no-install wrangler deploy --config wrangler.standalone.jsonc",
+    "deploy:standalone": "npx wrangler deploy --config wrangler.standalone.jsonc",
     "verify:public": "node src/verify-public-e2e.js",
     "verify:public:live": "node src/verify-public-e2e.js --url=https://spec-runtime-standalone.kinlan-test.workers.dev",
     "test": "node --test tests/*.test.mjs",
