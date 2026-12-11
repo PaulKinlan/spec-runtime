@@ -945,7 +945,7 @@ test("Wave 7B HTTP integration: /about.html, /api/host-transports/* lifecycle, a
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      prompt: "Build a DNS domain lookup card for paul.kinlan.me",
+      prompt: "Build a DNS domain lookup card for example.com",
       apiStyle: "proxy",
     }),
   });

@@ -1,10 +1,10 @@
 # 04. Empirical Test Matrix, `/labs/` Prototypes & Agent Trial Contracts
 
-This plan turns the discussion with Amit into concrete measurements you can run next week, five runnable `/labs/` prototypes that extend Track 8 (`platform-observability`), and a machine-readable contract format so fast-moving Dev Trials remain usable by language models despite training cutoffs.
+This plan outlines concrete empirical measurements for Dev Trial engineering loops, five runnable `/labs/` prototypes that extend platform observability, and a machine-readable contract format so fast-moving Dev Trials remain usable by language models despite training cutoffs.
 
 ---
 
-## Part A: Four Real-World Empirical Tests (Next-Week Execution Plan)
+## Part A: Four Real-World Empirical Tests
 
 ### 1. End-to-End Friction Stopwatch (Single Real Feature Audit)
 Pick one concrete, self-contained feature request from WICG or Chromium issue triage and log wall-clock time + blocking events across four buckets:

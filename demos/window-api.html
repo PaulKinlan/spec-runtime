@@ -27,7 +27,7 @@
             <!-- Top AI Demo Generator & Starter Bar -->
             <section class="ide-gen-bar" aria-label="AI demo generator and saved demos">
               <div class="hero-idea-row">
-                <input type="text" id="ide-prompt-input" placeholder="Describe a fun app or API demo, e.g. DNS lookup card using window.network.dns.lookup('paul.kinlan.me')..." aria-label="Demo generator prompt">
+                <input type="text" id="ide-prompt-input" placeholder="Describe a fun app or API demo, e.g. DNS lookup card using window.network.dns.lookup('example.com')..." aria-label="Demo generator prompt">
                 <select id="ide-api-style" aria-label="Generated API style">
                   <option value="proxy">window.api.* Dynamic Proxy</option>
                   <option value="spec">&lt;script type="text/spec"&gt;</option>
@@ -428,7 +428,7 @@ return summary;</textarea>
     });
 
     btnGenerate.addEventListener("click", async () => {
-      const prompt = promptInput.value.trim() || "DNS lookup card using window.network.dns.lookup('paul.kinlan.me')";
+      const prompt = promptInput.value.trim() || "DNS lookup card using window.network.dns.lookup('example.com')";
       const origText = btnGenerate.textContent;
       const t0 = performance.now();
       btnGenerate.disabled = true;

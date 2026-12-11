@@ -501,7 +501,7 @@
                   <div class="muted">Live Test Invocation (<code>POST /api/transport-call</code>)</div>
                   <div class="row" style="margin:0">
                     <input type="text" id="hb-test-method" value="lookup" placeholder="method name" spellcheck="false" style="flex:0 1 9rem;min-width:0">
-                    <input type="text" id="hb-test-params" value='{"hostname":"paul.kinlan.me","recordType":"A"}' placeholder='{"hostname":"paul.kinlan.me"}' spellcheck="false" style="flex:1 1 12rem;min-width:0">
+                    <input type="text" id="hb-test-params" value='{"hostname":"example.com","recordType":"A"}' placeholder='{"hostname":"example.com"}' spellcheck="false" style="flex:1 1 12rem;min-width:0">
                     <button type="button" class="primary wb-btn-sm" id="btn-hb-test">Invoke</button>
                   </div>
                   <pre id="hb-test-output">Approve &amp; hot-mount a runtime transport, then click Invoke to execute it live.</pre>
@@ -2171,7 +2171,7 @@
               hbDescInput.value = t.description || "";
               if (t.methods?.[0]) hbTestMethod.value = t.methods[0];
               if (t.name === "host-dns-lookup") {
-                hbTestParams.value = '{"hostname":"paul.kinlan.me","recordType":"A"}';
+                hbTestParams.value = '{"hostname":"example.com","recordType":"A"}';
               } else {
                 hbTestParams.value = "{}";
               }

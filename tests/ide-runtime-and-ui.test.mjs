@@ -179,13 +179,13 @@ test("buildIdePreviewSrcdoc preserves window.api.* Proxy, constructors, getters,
   const dnsRes = await runInChildFrame({
     runId: 2,
     autoProxy: true,
-    js: `return await window.network.dns.lookup("paul.kinlan.me");`,
+    js: `return await window.network.dns.lookup("example.com");`,
   });
   const dnsDone = dnsRes.messages.find((m) => m.type === "done");
   assert.ok(dnsDone, `Expected done message, got: ${JSON.stringify(dnsRes.messages)}`);
   const dnsOut = JSON.parse(dnsDone.returnText);
   assert.equal(dnsOut.path, "network.dns.lookup");
-  assert.equal(dnsOut.pattern, "paul.kinlan.me");
+  assert.equal(dnsOut.pattern, "example.com");
 
   // Case C: IDL Studio parent-mounted navigator.powerGuard AND window.Signal
   const pgRes = await runInChildFrame({
@@ -238,7 +238,7 @@ test("buildIdlSpecDemo and generateIdeDemo with specContext produce valid, zero-
       mount: "window.networkDns",
       transport: "host-dns-lookup",
       idl: `[Exposed=Window]\ninterface NetworkDns {\n  Promise<object> lookup(DOMString hostname);\n};`,
-      sampleTest: `return await window.networkDns.lookup("paul.kinlan.me");`,
+      sampleTest: `return await window.networkDns.lookup("example.com");`,
     },
     router,
     llmOptions: { mock: true },

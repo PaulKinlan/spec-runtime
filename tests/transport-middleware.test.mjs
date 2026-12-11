@@ -238,7 +238,10 @@ test("all 5 FAULT_PRESETS, custom latencyMs, invalid preset rejection, and clear
     const stopThermal = await router.subscribe(origin, "fault-therm", "macos-thermal", "watch", { intervalMs: 20 }, (s) => {
       thermalStream.push(s.thermalState);
     });
-    await delay(100);
+    const thermalDeadline = Date.now() + 1000;
+    while (thermalStream.length < 4 && Date.now() < thermalDeadline) {
+      await delay(20);
+    }
     stopThermal();
     assert.deepEqual(thermalStream.slice(0, 4), ["nominal", "fair", "serious", "critical"]);
 

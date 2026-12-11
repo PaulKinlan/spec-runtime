@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -19,4 +23,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Compile optional macOS Swift helpers
+        if: runner.os == 'macOS'
+        run: npm run build-helpers
       - run: npm test

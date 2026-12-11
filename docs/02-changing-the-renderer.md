@@ -89,7 +89,7 @@ Small engines differ from Blink across niche web-compat quirks, extensions, and 
 
 ## Tier 5: Modular Blink / Chromium Dev Trial Seam (Long-Term Experiment)
 
-If Amit and Chrome teams eventually push past dozens of flags toward hundreds or thousands of concurrent Dev Trials, compiling every candidate feature into `third_party/blink/renderer/platform/runtime_enabled_features.json5` hits four hard walls:
+If browser teams eventually push past dozens of flags toward hundreds or thousands of concurrent Dev Trials, compiling every candidate feature into `third_party/blink/renderer/platform/runtime_enabled_features.json5` hits four hard walls:
 
 1. **Header & Merge Contention:** Shared core types (`Document`, `Element`, `LayoutObject`, `ComputedStyle`) become merge bottlenecks when hundreds of experimental flags touch common hooks (mirroring the modular-core pattern discussed in `https://github.com/PaulKinlan/aifocus/blob/main/content/posts/merging.md`).
 2. **Binary Size & Binary Audit Overhead:** Dead/experimental C++ shipped inside Stable/Beta builds inflates install size even when turned off by default.

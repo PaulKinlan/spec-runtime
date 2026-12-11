@@ -1,3 +1,5 @@
+#!/usr/bin/env node
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createActivityBus } from "./activity-bus.js";
@@ -410,10 +412,16 @@ export async function main() {
   });
 }
 
-const isMainModule = Boolean(process.argv[1])
-  && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+function isInvokedAsCli() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
 
-if (isMainModule) {
+if (isInvokedAsCli()) {
   main().catch((err) => {
     console.error("[spec-runtime] fatal:", err);
     process.exit(1);

@@ -127,7 +127,7 @@ Runtime-synthesized host transports never receive raw `fs`, `child_process`, `ne
 
 ### 2-Half Co-Synthesis in WebIDL Studio ([`/idl-studio.html`](../demos/idl-studio.html))
 
-Starting from the `/` **"Prototype a Brand-New API"** composer (`?idea=...&mode=host`) or directly inside WebIDL Studio, engineers can co-synthesize both halves in one workflow: draft, audit, dry-run, and approve a `host-*` transport in the integrated Runtime Host Transport Builder drawer, select the newly hot-mounted transport (loaded dynamically from `GET /api/transports`), and synthesize + mount the corresponding browser-side WebIDL API (`navigator.*` / `window.*`) immediately. Once hot-mounted, `api-discovery.js` also matches dynamic calls such as `window.api.network.dns.lookup("paul.kinlan.me")` against `host-dns-lookup` while continuing to refuse unbridged unsafe calls (`usb.flashRawFirmware()`, `shell.exec()`).
+Starting from the `/` **"Prototype a Brand-New API"** composer (`?idea=...&mode=host`) or directly inside WebIDL Studio, engineers can co-synthesize both halves in one workflow: draft, audit, dry-run, and approve a `host-*` transport in the integrated Runtime Host Transport Builder drawer, select the newly hot-mounted transport (loaded dynamically from `GET /api/transports`), and synthesize + mount the corresponding browser-side WebIDL API (`navigator.*` / `window.*`) immediately. Once hot-mounted, `api-discovery.js` also matches dynamic calls such as `window.api.network.dns.lookup("example.com")` against `host-dns-lookup` while continuing to refuse unbridged unsafe calls (`usb.flashRawFirmware()`, `shell.exec()`).
 
 ### Split-Pane Live App IDE & AI Demo Builder ([`/window-api.html`](../demos/window-api.html), [`src/ide-builder.js`](../src/ide-builder.js))
 

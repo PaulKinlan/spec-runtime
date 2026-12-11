@@ -1258,12 +1258,12 @@ test("Wave 7B dynamic runtime host-* transports work end-to-end across idl-studi
   assert.equal(rogueCheck.ok, false);
   assert.match(rogueCheck.error || "", /Security invariant violation/i);
 
-  // (b) host-dns-lookup matches window.api.network.dns.lookup("paul.kinlan.me") in api-discovery + verifier
+  // (b) host-dns-lookup matches window.api.network.dns.lookup("example.com") in api-discovery + verifier
   const schemas = router.listTransportSchemas();
   const dnsReq = {
     path: "network.dns.lookup",
-    argShapes: [{ kind: "string", sample: "paul.kinlan.me" }],
-    callerContext: 'const res = await window.api.network.dns.lookup("paul.kinlan.me"); const net = await window.api.continuity.readNetworkPath();',
+    argShapes: [{ kind: "string", sample: "example.com" }],
+    callerContext: 'const res = await window.api.network.dns.lookup("example.com"); const net = await window.api.continuity.readNetworkPath();',
   };
   const dnsPlan = planApiBindingMock(dnsReq, schemas);
   assert.equal(dnsPlan.status, "matched", `Expected matched for network.dns.lookup, got ${dnsPlan.status}: ${dnsPlan.rationale}`);
@@ -1279,7 +1279,7 @@ test("Wave 7B dynamic runtime host-* transports work end-to-end across idl-studi
   // Also verify dns.lookup and dns.resolve aliases + string/object arg normalization
   for (const aliasPath of ["dns.lookup", "dns.resolve"]) {
     const aliasPlan = planApiBindingMock(
-      { path: aliasPath, argShapes: [{ kind: "string", sample: "paul.kinlan.me" }], callerContext: "" },
+      { path: aliasPath, argShapes: [{ kind: "string", sample: "example.com" }], callerContext: "" },
       schemas,
     );
     assert.equal(aliasPlan.status, "matched");
@@ -1296,15 +1296,15 @@ test("Wave 7B dynamic runtime host-* transports work end-to-end across idl-studi
   };
   dnsSandbox.window = dnsSandbox;
   vm.runInNewContext(dnsCode, dnsSandbox);
-  const dnsOut1 = await dnsSandbox.__specInstalledApis["network.dns.lookup"]("paul.kinlan.me");
-  assert.equal(dnsOut1.hostname, "paul.kinlan.me");
+  const dnsOut1 = await dnsSandbox.__specInstalledApis["network.dns.lookup"]("example.com");
+  assert.equal(dnsOut1.hostname, "example.com");
   assert.equal(dnsOut1.recordType, "A");
   assert.ok(Array.isArray(dnsOut1.records) && dnsOut1.records.length > 0);
-  const dnsOut2 = await dnsSandbox.__specInstalledApis["network.dns.lookup"]("paul.kinlan.me", { recordType: "TXT" });
+  const dnsOut2 = await dnsSandbox.__specInstalledApis["network.dns.lookup"]("example.com", { recordType: "TXT" });
   assert.equal(dnsOut2.recordType, "TXT");
   assert.deepEqual(JSON.parse(JSON.stringify(dnsVmCalls)), [
-    { transport: "host-dns-lookup", method: "lookup", params: { hostname: "paul.kinlan.me" } },
-    { transport: "host-dns-lookup", method: "lookup", params: { hostname: "paul.kinlan.me", recordType: "TXT" } },
+    { transport: "host-dns-lookup", method: "lookup", params: { hostname: "example.com" } },
+    { transport: "host-dns-lookup", method: "lookup", params: { hostname: "example.com", recordType: "TXT" } },
   ]);
 
   // Explicit unsafe capabilities remain strictly refused even with host-* transports registered

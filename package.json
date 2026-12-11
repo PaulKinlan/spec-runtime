@@ -5,6 +5,20 @@
   "description": "Interceptium/CDP + LLM runtime WebIDL capability synthesis prototype across hardware transports",
   "license": "Apache-2.0",
   "type": "module",
+  "bin": {
+    "spec-runtime": "./src/cli.js"
+  },
+  "keywords": [
+    "webidl",
+    "cdp",
+    "chrome-devtools-protocol",
+    "browser-prototyping",
+    "web-standards",
+    "capabilities",
+    "llm",
+    "ai-sdk",
+    "spec-runtime"
+  ],
   "engines": {
     "node": ">=22.12.0"
   },

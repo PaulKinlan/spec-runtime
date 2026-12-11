@@ -976,7 +976,7 @@
           ].join("\n");
 
       const sampleTest = isDns
-        ? `const res = await ${mount}.lookup("paul.kinlan.me", "A");\nconsole.log("DNS records:", res);\nreturn res;`
+        ? `const res = await ${mount}.lookup("example.com", "A");\nconsole.log("DNS records:", res);\nreturn res;`
         : `const res = await ${mount}.read();\nconsole.log("${iface}:", res);\nreturn res;`;
 
       applyRecordToForm({

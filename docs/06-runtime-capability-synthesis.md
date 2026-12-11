@@ -96,7 +96,7 @@ Comparing `heart-rate.html` (`data-format="webidl"`), `heart-rate-prose.html` (`
 
 ## 4. Prototype Implementation Layout
 
-All executable code lives self-contained under [`../`](../README.md) with isolated dependencies on **Vercel AI SDK 7** (`ai@^7.0.173`, `@ai-sdk/*@^4.0`) and **zero** edits to the root Hugo site `package.json`:
+All executable code lives self-contained in this repository ([`../`](../README.md)) powered by **Vercel AI SDK 7** (`ai@^7.0.173`, `@ai-sdk/*@^4.0`):
 
 - **Frontier defaults & Google Interactions API:** Defaults to `gemini-4-hydrogen` via `@ai-sdk/google` `.interactions(...)` (`--google-api=generateContent` overrides), `claude-sonnet-5-5` / `claude-opus-5-5`, `gpt-6.1-sol` / `gpt-6-astra`, `openai/gpt-oss-120b`, or `qwen3-coder:latest` on Ollama — plus deterministic offline `--mock`.
 - **Real-time streaming & visibility:** Uses AI SDK 7 `streamText()` piped through a shared Activity Event Bus ([`src/activity-bus.js`](../src/activity-bus.js)) to both a live CLI tree/spinner reporter ([`src/cli-reporter.js`](../src/cli-reporter.js), supporting `--stream-code`) and an in-browser **Live Activity HUD** over Server-Sent Events (`/api/events`), including a cold-start [`demos/loading.html`](../demos/loading.html) progress screen and out-of-band terminal consent notifications.

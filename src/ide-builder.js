@@ -262,7 +262,7 @@ export const IDE_DEMO_STARTERS = deepFreeze([
   <section class="card">
     <form id="dns-form" class="row">
       <label for="hostname-input">Hostname</label>
-      <input id="hostname-input" name="hostname" value="paul.kinlan.me" placeholder="paul.kinlan.me" required />
+      <input id="hostname-input" name="hostname" value="example.com" placeholder="example.com" required />
       <label for="record-type-select">Type</label>
       <select id="record-type-select" name="recordType">
         <option value="A" selected>A</option>
@@ -273,7 +273,7 @@ export const IDE_DEMO_STARTERS = deepFreeze([
       <button type="submit" id="lookup-btn">Resolve DNS</button>
       <button type="button" class="secondary" id="refresh-path-btn">Refresh Network Path</button>
     </form>
-    <p class="status-line" id="dns-status">Ready to query paul.kinlan.me.</p>
+    <p class="status-line" id="dns-status">Ready to query example.com.</p>
   </section>
 
   <section class="card">
@@ -379,13 +379,13 @@ async function refreshNetworkPath() {
 }
 
 async function runLookup(hostname, recordType) {
-  const host = String(hostname || "paul.kinlan.me").trim();
+  const host = String(hostname || "example.com").trim();
   const type = String(recordType || "A").toUpperCase();
   statusEl.textContent = \`Resolving \${type} records for \${host}...\`;
   try {
     const result =
-      host === "paul.kinlan.me" && type === "A"
-        ? await window.network.dns.lookup("paul.kinlan.me")
+      host === "example.com" && type === "A"
+        ? await window.network.dns.lookup("example.com")
         : await window.network.dns.lookup(host, { recordType: type });
     const records = Array.isArray(result) ? result : result?.records || [];
     const source = result?.source || "auto-proxy";
@@ -411,7 +411,7 @@ refreshPathBtn.addEventListener("click", () => {
 });
 
 refreshNetworkPath();
-runLookup("paul.kinlan.me", "A");`,
+runLookup("example.com", "A");`,
   },
 
   {
@@ -1530,10 +1530,10 @@ function buildHostTransportMockDemo({ prompt, apiStyle, hostSchema, schemas }) {
 
   const isDns = hostSchema.name === "host-dns-lookup" || /\bdns\b/i.test(hostSchema.name);
   const proxyCallExpr = isDns
-    ? `window.network.dns.lookup(inputVal || "paul.kinlan.me")`
+    ? `window.network.dns.lookup(inputVal || "example.com")`
     : `window.api.${camelName}.${methodName}(payload)`;
   const specCallExpr = isDns
-    ? `navigator.${camelName}.${methodName}({ hostname: inputVal || "paul.kinlan.me", recordType: "A" })`
+    ? `navigator.${camelName}.${methodName}({ hostname: inputVal || "example.com", recordType: "A" })`
     : `navigator.${camelName}.${methodName}(payload)`;
   const callExpr = apiStyle === "spec" ? specCallExpr : proxyCallExpr;
   const liveHostNames = schemas.filter((s) => s.name.startsWith("host-")).map((s) => s.name);
@@ -1559,7 +1559,7 @@ function buildHostTransportMockDemo({ prompt, apiStyle, hostSchema, schemas }) {
   <section class="card">
     <form id="host-form" class="row">
       <label for="host-arg-input">${isDns ? "Hostname" : "Input JSON / Token"}</label>
-      <input id="host-arg-input" value="${isDns ? "paul.kinlan.me" : ""}" placeholder="${isDns ? "paul.kinlan.me" : '{"sample": true}'}" />
+      <input id="host-arg-input" value="${isDns ? "example.com" : ""}" placeholder="${isDns ? "example.com" : '{"sample": true}'}" />
       <button type="submit">Call ${escapeHtmlText(methodName)}()</button>
     </form>
     <p class="status-line" id="host-status" style="margin-top: 8px;">Bound to live transport ${escapeHtmlText(hostSchema.name)} (${escapeHtmlText(apiStyle)} mode).</p>
@@ -1794,7 +1794,7 @@ function generateMockIdeDemo({ prompt, apiStyle, schemas }) {
           interfaceName: "DnsInspector",
           methodName: "lookup",
           paramDecl: 'DOMString hostname, optional object options = {}',
-          callExpr: 'navigator.dnsInspector.lookup("paul.kinlan.me", { recordType: "A" })',
+          callExpr: 'navigator.dnsInspector.lookup("example.com", { recordType: "A" })',
         }),
         matchedTransports: dnsTransport === "pure-js" ? [] : [dnsTransport],
       };
@@ -2316,7 +2316,7 @@ function parseInputArgs(methodDef, controlNodes) {
 
 function defaultPlaceholderForParam(p) {
   const lowerName = String(p.name || "").toLowerCase();
-  if (lowerName.includes("host")) return "paul.kinlan.me";
+  if (lowerName.includes("host")) return "example.com";
   if (lowerName.includes("text") || lowerName.includes("query")) return "Hello Spec Runtime";
   if (p.type && /boolean/i.test(p.type)) return "true";
   if (p.type && /short|long|double|float|number/i.test(p.type)) return p.defaultRaw || "100";

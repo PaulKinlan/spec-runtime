@@ -81,7 +81,7 @@ test("IDE_DEMO_STARTERS exposes 5 deeply frozen, zero-innerHTML, syntax-valid mi
   }
 
   const byId = new Map(IDE_DEMO_STARTERS.map((s) => [s.id, s]));
-  assert.match(byId.get("dns-inspector").js, /window\.network\.dns\.lookup\("paul\.kinlan\.me"\)/);
+  assert.match(byId.get("dns-inspector").js, /window\.network\.dns\.lookup\("example\.com"\)/);
   assert.match(byId.get("dns-inspector").js, /window\.api\.continuity\.readNetworkPath\(\)/);
   assert.match(byId.get("dns-inspector").js, /document\.createElement/);
 
@@ -186,7 +186,7 @@ test("generateIdeDemo mock mode supports proxy & spec styles, DNS/custom prompts
     schemaText:
       'call("host-dns-lookup", "lookup", { hostname: string, recordType?: "A"|"AAAA"|"TXT"|"MX" }) -> Promise<object>',
     async call() {
-      return { hostname: "paul.kinlan.me", recordType: "A", records: ["93.184.216.34"] };
+      return { hostname: "example.com", recordType: "A", records: ["93.184.216.34"] };
     },
   });
 
