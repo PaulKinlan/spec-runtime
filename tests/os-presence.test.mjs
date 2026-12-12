@@ -246,31 +246,37 @@ test("live osPresenceTransport.call('readState') and subscribe('watch') emit qua
   // Test subscribe('watch') prompt initial emission + cleanup stop (clamped below 1000ms)
   const received = [];
   let stop;
-  await new Promise((resolve, reject) => {
-    const failTimer = setTimeout(() => reject(new Error("watch did not emit initial snapshot")), 2000);
-    stop = osPresenceTransport.subscribe("watch", { intervalMs: 50 }, (reading) => {
-      received.push(reading);
-      if (received.length === 1) {
-        clearTimeout(failTimer);
-        resolve();
-      }
+  try {
+    await new Promise((resolve, reject) => {
+      const failTimer = setTimeout(() => reject(new Error("watch did not emit initial snapshot")), 2000);
+      stop = osPresenceTransport.subscribe("watch", { intervalMs: 50 }, (reading) => {
+        received.push(reading);
+        if (received.length === 1) {
+          clearTimeout(failTimer);
+          resolve();
+        }
+      });
     });
-  });
 
-  assert.equal(received.length, 1);
-  assert.equal(received[0].quantized, true);
-  assert.ok(["locked", "dnd", "idle", "active"].includes(received[0].state));
+    assert.equal(received.length, 1);
+    assert.equal(received[0].quantized, true);
+    assert.ok(["locked", "dnd", "idle", "active"].includes(received[0].state));
 
-  // Wait 200ms while still active: clamped intervalMs >= 1000 means no second emission yet
-  await new Promise((r) => setTimeout(r, 200));
-  assert.equal(received.length, 1);
+    // Wait 200ms while still active: clamped intervalMs >= 1000 means no second emission yet
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(received.length, 1);
 
-  // Wait for the clamped 1000ms interval tick to verify periodic polling
-  await new Promise((r) => setTimeout(r, 950));
-  assert.ok(received.length >= 2, `expected periodic poll emission, got ${received.length}`);
+    // Wait for the clamped 1000ms interval tick (with headroom for slow probes under load)
+    const deadline = Date.now() + 2500;
+    while (received.length < 2 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.ok(received.length >= 2, `expected periodic poll emission, got ${received.length}`);
+  } finally {
+    stop?.();
+  }
 
-  // Stop via cleanup function and ensure no further emissions
-  stop();
+  // Ensure no further emissions after stop
   const countAtStop = received.length;
   await new Promise((r) => setTimeout(r, 1100));
   assert.equal(received.length, countAtStop);
@@ -279,24 +285,27 @@ test("live osPresenceTransport.call('readState') and subscribe('watch') emit qua
   const ac = new AbortController();
   const abortReceived = [];
   const mockTransport = createOsPresenceTransport({ platform: "win32" });
-  await new Promise((resolve, reject) => {
-    const failTimer = setTimeout(() => reject(new Error("abort watch did not emit initial snapshot")), 1000);
-    mockTransport.subscribe(
-      "watch",
-      { intervalMs: 1000 },
-      (reading) => {
-        abortReceived.push(reading);
-        if (abortReceived.length === 1) {
-          clearTimeout(failTimer);
-          resolve();
-        }
-      },
-      ac.signal,
-    );
-  });
+  try {
+    await new Promise((resolve, reject) => {
+      const failTimer = setTimeout(() => reject(new Error("abort watch did not emit initial snapshot")), 1000);
+      mockTransport.subscribe(
+        "watch",
+        { intervalMs: 1000 },
+        (reading) => {
+          abortReceived.push(reading);
+          if (abortReceived.length === 1) {
+            clearTimeout(failTimer);
+            resolve();
+          }
+        },
+        ac.signal,
+      );
+    });
 
-  assert.equal(abortReceived.length, 1);
-  ac.abort();
+    assert.equal(abortReceived.length, 1);
+  } finally {
+    ac.abort();
+  }
   await new Promise((r) => setTimeout(r, 1100));
   assert.equal(abortReceived.length, 1);
 });

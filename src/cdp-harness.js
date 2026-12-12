@@ -206,9 +206,22 @@ export function sanitizeInterceptedResponseHeaders(responseHeaders = [], html = 
 }
 
 const CHROME_STANDARD_CANDIDATES = [
+  // macOS
   "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  // Linux
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/snap/bin/chromium",
+  // Windows
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+  ...(process.env.LOCALAPPDATA
+    ? [path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe")]
+    : []),
 ];
 
 function parseChromeVersionTuple(dirName) {
@@ -247,6 +260,7 @@ export function findChromeForTestingExecutable({
           path.join(base, "chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"),
           path.join(base, "chrome-mac-x64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"),
           path.join(base, "chrome-linux64", "chrome"),
+          path.join(base, "chrome-win64", "chrome.exe"),
         ]) {
           if (fs.existsSync(candidate)) return candidate;
         }
@@ -451,13 +465,17 @@ export async function launchSpecBrowser({
   onLog(`[spec-runtime] Launching browser: ${executablePath}`);
 
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "spec-runtime-chrome-"));
+  const launchArgs = ["--no-first-run", "--no-default-browser-check"];
+  if (headless && process.platform === "linux" && process.env.CI) {
+    launchArgs.push("--no-sandbox", "--disable-setuid-sandbox");
+  }
   const browser = await puppeteer.launch({
     executablePath,
     headless,
     pipe: true,
     userDataDir,
     defaultViewport: headless ? { width: 1280, height: 800 } : null,
-    args: ["--no-first-run", "--no-default-browser-check"],
+    args: launchArgs,
   });
 
   const grantOriginBrowserPermissions = async (targetOrigin) => {

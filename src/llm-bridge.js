@@ -12,9 +12,16 @@ const DEFAULT_LLM_TIMEOUT_MS = 90_000;
 const MINIMAL_REASONING_MODELS_RE = /^gemini-(?:3\.5-flash|3\.6-flash|3\.5-flash-lite|nano-banana)/i;
 const GOOGLE_LEVEL_REASONING_RE = /^gemini-(?:4-|3\.[5-9]|3-)/i;
 const VALID_REASONING_LEVELS = new Set(["none", "minimal", "low", "medium", "high", "xhigh"]);
+const providerReasoningMap = new WeakMap();
+const modelReasoningMap = new WeakMap();
 
 export function resolveSynthesisReasoning(providerInfo, { attempt = 1, task = "synthesize", env = process.env, llmOptions = {} } = {}) {
-  const override = String(llmOptions?.reasoning || env?.SPEC_LLM_REASONING || "").trim().toLowerCase();
+  const attached = providerInfo && typeof providerInfo === "object" ? providerReasoningMap.get(providerInfo) : null;
+  const override = String(
+    llmOptions?.reasoning || attached?.reasoning || env?.SPEC_LLM_REASONING || "",
+  )
+    .trim()
+    .toLowerCase();
   if (override && override !== "auto") {
     return VALID_REASONING_LEVELS.has(override) ? override : undefined;
   }
@@ -34,7 +41,16 @@ export function resolveSynthesisReasoning(providerInfo, { attempt = 1, task = "s
   return undefined;
 }
 
-function inferDefaultReasoningForModel(model, env = process.env) {
+export function inferDefaultReasoningForModel(model, env = process.env) {
+  const meta = model && typeof model === "object" ? modelReasoningMap.get(model) : null;
+  if (meta?.providerInfo) {
+    return resolveSynthesisReasoning(meta.providerInfo, {
+      attempt: 1,
+      task: "synthesize",
+      env: meta.env || env,
+      llmOptions: meta.reasoning ? { reasoning: meta.reasoning } : {},
+    });
+  }
   const override = String(env?.SPEC_LLM_REASONING || "").trim().toLowerCase();
   if (override && override !== "auto") {
     return VALID_REASONING_LEVELS.has(override) ? override : undefined;
@@ -256,33 +272,55 @@ export function resolveProvider(env = process.env, opts = {}) {
   const catalogEntry = MODEL_CATALOG[provider];
   const model = requestedModel || catalogEntry.defaultModel;
   const googleApi = provider === "google" ? resolveGoogleApiMode(opts, env) : null;
-  return { provider, model, googleApi };
+  const resolved = { provider, model, googleApi };
+  const explicitReasoning = String(opts?.reasoning || env?.SPEC_LLM_REASONING || "").trim().toLowerCase();
+  providerReasoningMap.set(resolved, {
+    reasoning: explicitReasoning || "auto",
+    env,
+  });
+  return resolved;
 }
 
 export function createModelInstance(config, env = process.env) {
+  let instance;
   switch (config.provider) {
     case "google": {
       const apiKey = env.GEMINI_API_KEY || env.GOOGLE_GENERATIVE_AI_API_KEY;
       const google = createGoogleGenerativeAI({ apiKey });
       if (config.googleApi !== "generateContent" && typeof google.interactions === "function") {
-        return google.interactions(config.model);
+        instance = google.interactions(config.model);
+      } else {
+        instance = google(config.model);
       }
-      return google(config.model);
+      break;
     }
     case "groq":
-      return createGroq({ apiKey: env.GROQ_API_KEY })(config.model);
+      instance = createGroq({ apiKey: env.GROQ_API_KEY })(config.model);
+      break;
     case "anthropic":
-      return createAnthropic({ apiKey: env.ANTHROPIC_API_KEY })(config.model);
+      instance = createAnthropic({ apiKey: env.ANTHROPIC_API_KEY })(config.model);
+      break;
     case "openai":
-      return createOpenAI({ apiKey: env.OPENAI_API_KEY })(config.model);
+      instance = createOpenAI({ apiKey: env.OPENAI_API_KEY })(config.model);
+      break;
     case "ollama": {
       const baseURL = String(env.OLLAMA_BASE_URL || "http://127.0.0.1:11434/v1").replace(/\/+$/, "");
       const ollama = createOpenAI({ baseURL, apiKey: env.OLLAMA_API_KEY || "ollama" });
-      return typeof ollama.chat === "function" ? ollama.chat(config.model) : ollama(config.model);
+      instance = typeof ollama.chat === "function" ? ollama.chat(config.model) : ollama(config.model);
+      break;
     }
     default:
       throw new Error(`Unsupported LLM provider: ${config.provider}`);
   }
+  if (instance && typeof instance === "object") {
+    const attached = config && typeof config === "object" ? providerReasoningMap.get(config) : null;
+    modelReasoningMap.set(instance, {
+      providerInfo: config,
+      reasoning: attached?.reasoning || String(config?.reasoning || "").trim().toLowerCase(),
+      env: attached?.env || env,
+    });
+  }
+  return instance;
 }
 
 export function stripCodeFences(raw) {

@@ -170,7 +170,10 @@ test("trace record -> save -> list/get -> deterministic replay (call & subscribe
     const stopRepSub = await router.subscribe(origin, "sub-replay", "mock-sensor", "stream", {}, (frame) => {
       replayedFrames.push(frame);
     });
-    await delay(90);
+    const replayDeadline = Date.now() + 1000;
+    while (replayedFrames.length < 3 && Date.now() < replayDeadline) {
+      await delay(15);
+    }
     stopRepSub();
     assert.equal(liveSubscribeCount, 1, "Replay must not invoke live subscribe");
     assert.deepEqual(
@@ -189,7 +192,10 @@ test("trace record -> save -> list/get -> deterministic replay (call & subscribe
     const stopLoopSub = await router.subscribe(origin, "sub-loop", "mock-sensor", "stream", {}, (frame) => {
       loopedFrames.push(frame);
     });
-    await delay(100);
+    const loopDeadline = Date.now() + 1000;
+    while (loopedFrames.length < 4 && Date.now() < loopDeadline) {
+      await delay(15);
+    }
     stopLoopSub();
     assert.ok(loopedFrames.length >= 4, `Expected looped replay to emit >=4 frames, got ${loopedFrames.length}`);
 
@@ -260,7 +266,15 @@ test("all 5 FAULT_PRESETS, custom latencyMs, invalid preset rejection, and clear
       { serviceUuid: "180D", charUuid: "2A37", intervalMs: 20 },
       (pkt) => bleFrames.push(pkt),
     );
-    await delay(130);
+    const bleDeadline = Date.now() + 1500;
+    while (
+      Date.now() < bleDeadline &&
+      (!bleFrames.some((p) => p.event === "error") ||
+        !bleFrames.some((p) => p.event === "reading" && Array.isArray(p.bytes) && p.bytes.length === 5) ||
+        !bleFrames.some((p) => p.event === "reading" && Array.isArray(p.bytes) && p.bytes.length < 3))
+    ) {
+      await delay(15);
+    }
     stopBle();
 
     const shortMalformed = bleFrames.filter((p) => p.event === "reading" && Array.isArray(p.bytes) && p.bytes.length < 3);

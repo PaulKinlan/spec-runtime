@@ -9,6 +9,7 @@ import {
 import {
   createModelInstance,
   resolveProvider,
+  resolveSynthesisReasoning,
   streamModelText,
   stripCodeFences,
 } from "./llm-bridge.js";
@@ -1464,7 +1465,8 @@ export async function synthesizeHostTransport({
   let lastError = "Synthesis failed";
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const raw = await streamModelText({ model, instructions, messages });
+    const reasoning = resolveSynthesisReasoning(providerInfo, { attempt, task: "synthesize", env, llmOptions });
+    const raw = await streamModelText({ model, instructions, messages, reasoning });
     const code = stripCodeFences(raw);
     const audit = auditHostTransportSource(code);
 

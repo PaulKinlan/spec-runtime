@@ -699,9 +699,9 @@ test("Preview srcdoc iframe shares parent window.api proxy across runs without r
   assert.match(sharedCss, /#hf-curated-chips\s*\{[^}]*min-height:\s*5\.5rem/s);
   assert.match(sharedCss, /\.wb-speed-presets\s*\{/);
 
-  const synthSrc = fs.readFileSync(path.join(ROOT_DIR, "src/surface-synthesizer.js"), "utf8");
-  assert.ok(synthSrc.includes("scheduleRelayout()"));
-  assert.ok(synthSrc.includes("requestAnimationFrame(() => { this._raf = 0; this.relayout(); })"));
+  const synthPresetsSrc = fs.readFileSync(path.join(ROOT_DIR, "src/templates/surface-presets.js"), "utf8");
+  assert.ok(synthPresetsSrc.includes("scheduleRelayout()"));
+  assert.ok(synthPresetsSrc.includes("requestAnimationFrame(() => { this._raf = 0; this.relayout(); })"));
 
   const codeEditorJs = fs.readFileSync(path.join(DEMOS_DIR, "code-editor.js"), "utf8");
   assert.ok(codeEditorJs.includes("pendingSync"));

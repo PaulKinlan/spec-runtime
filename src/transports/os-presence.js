@@ -345,6 +345,7 @@ export function createOsPresenceTransport({
 
       poll();
       const timer = setInterval(poll, intervalMs);
+      timer.unref?.();
       const stop = () => {
         if (!active) return;
         active = false;

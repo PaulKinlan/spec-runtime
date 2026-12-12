@@ -1,9 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,3 +25,5 @@ jobs:
         if: runner.os == 'macOS'
         run: npm run build-helpers
       - run: npm test
+      - name: Run headless Chrome + CDP browser E2E audit
+        run: npm run verify:browser

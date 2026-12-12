@@ -8,7 +8,12 @@ import { clearCachedArtifacts, getCachedArtifact, putCachedArtifact } from "../s
 import { patchCspHeadersForInjectedScripts } from "../src/cdp-harness.js";
 import { parseArgs } from "../src/cli.js";
 import { startDemoServer } from "../src/demo-server.js";
-import { resolveSynthesisReasoning } from "../src/llm-bridge.js";
+import {
+  createModelInstance,
+  inferDefaultReasoningForModel,
+  resolveProvider,
+  resolveSynthesisReasoning,
+} from "../src/llm-bridge.js";
 import { extractCapabilitySpecs } from "../src/spec-parser.js";
 import { startStandaloneServer } from "../src/standalone-server.js";
 import { createLineHelperDaemon } from "../src/transports/helper-daemon.js";
@@ -96,6 +101,29 @@ test("resolveSynthesisReasoning picks fast attempt-1 levels, escalates on retry,
   assert.equal(resolveSynthesisReasoning(hydrogen, { attempt: 1, llmOptions: { reasoning: "high" }, env: {} }), "high");
   assert.equal(resolveSynthesisReasoning(hydrogen, { attempt: 1, env: { SPEC_LLM_REASONING: "none" } }), "none");
   assert.equal(resolveSynthesisReasoning(ollama, { attempt: 1, env: {} }), undefined);
+
+  // resolveProvider -> createModelInstance -> inferDefaultReasoningForModel propagates reasoning without polluting keys
+  const resolvedHigh = resolveProvider(
+    { GEMINI_API_KEY: "test-key" },
+    { provider: "google", model: "gemini-4-carbon", googleApi: "interactions", reasoning: "high" },
+  );
+  assert.deepEqual(Object.keys(resolvedHigh).sort(), ["googleApi", "model", "provider"]);
+  const modelHigh = createModelInstance(resolvedHigh, { GEMINI_API_KEY: "test-key" });
+  assert.equal(inferDefaultReasoningForModel(modelHigh, {}), "high");
+
+  const resolvedFast = resolveProvider(
+    { GEMINI_API_KEY: "test-key" },
+    { provider: "google", model: "gemini-3.5-flash-lite", googleApi: "generateContent", reasoning: "minimal" },
+  );
+  const modelFast = createModelInstance(resolvedFast, { GEMINI_API_KEY: "test-key" });
+  assert.equal(inferDefaultReasoningForModel(modelFast, {}), "minimal");
+
+  const resolvedAuto = resolveProvider(
+    { GEMINI_API_KEY: "test-key" },
+    { provider: "google", model: "gemini-4-hydrogen", googleApi: "interactions", reasoning: "auto" },
+  );
+  const modelAuto = createModelInstance(resolvedAuto, { GEMINI_API_KEY: "test-key" });
+  assert.equal(inferDefaultReasoningForModel(modelAuto, {}), "low");
 });
 
 test("parseArgs validates --reasoning flag cleanly", () => {
