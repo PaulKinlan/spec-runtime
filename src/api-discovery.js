@@ -1,4 +1,10 @@
-import { createModelInstance, resolveProvider, streamModelText, stripCodeFences } from "./llm-bridge.js";
+import {
+  createModelInstance,
+  resolveProvider,
+  resolveSynthesisReasoning,
+  streamModelText,
+  stripCodeFences,
+} from "./llm-bridge.js";
 import { verifyDiscoveredApi } from "./verifier.js";
 
 const UNSUPPORTED_TOKENS_RE = /\b(usb|hid|serial|camera|webcam|microphone|mic|audio|filesystem|fs|shell|exec|spawn|process|socket|tcp|udp|midi|nfc|flash|firmware|keychain|clipboard|screencapture|powershell|cmd|dbus|escape)\b/i;
@@ -1463,19 +1469,21 @@ export async function discoverApi({ request, router, llmOptions = {}, env = proc
   job?.stage("plan", `Planning host bindings for window.api.${request.path} via ${providerInfo.provider}/${providerInfo.model}${apiTag}...`);
 
   let seenPlanReasoning = false;
+  const planReasoning = resolveSynthesisReasoning(providerInfo, { attempt: 1, task: "plan", env, llmOptions });
   const planText = await streamModelText({
     model,
+    reasoning: planReasoning,
     instructions: [
       "You are the Binding Planner for an Interceptium capability runtime.",
       "Given an unknown window.api.* call site, decide which pre-audited host transports (if any) can safely satisfy it.",
       "ONLY select transport names from the catalog below. NEVER invent new host transport names.",
       "If the call requests unbridged hardware or OS capabilities (e.g. USB, HID, filesystem, camera, microphone, shell, sockets), return status='unsupported'.",
-      "Return ONLY valid JSON with keys: status ('matched'|'pure-js'|'unsupported'), path, matchedTransports (string[]), rationale, inferredWebIdl (string|null), returnShape (string|null), requiresUserActivation (boolean), missingCapability (string|null).",
+      "Return ONLY valid compact JSON with keys: status ('matched'|'pure-js'|'unsupported'), path, matchedTransports (string[]), rationale, inferredWebIdl (string|null), returnShape (string|null), requiresUserActivation (boolean), missingCapability (string|null).",
       "",
       "Available Host Transports:",
       transportCatalog,
     ].join("\n"),
-    prompt: JSON.stringify(request, null, 2),
+    prompt: JSON.stringify(request),
     onReasoningDelta: (chunk) => {
       if (!seenPlanReasoning && chunk) {
         seenPlanReasoning = true;
@@ -1546,10 +1554,12 @@ export async function discoverApi({ request, router, llmOptions = {}, env = proc
 
     let seenReasoning = false;
     let seenText = false;
+    const synthReasoning = resolveSynthesisReasoning(providerInfo, { attempt, task: "synthesize", env, llmOptions });
     const raw = await streamModelText({
       model,
       instructions: synthInstructions,
       messages,
+      reasoning: synthReasoning,
       onReasoningDelta: (chunk) => {
         if (!seenReasoning && chunk) {
           seenReasoning = true;

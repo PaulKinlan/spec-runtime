@@ -18,6 +18,7 @@
     }
     .reader-surface-body {
       max-width: 64ch;
+      min-height: 6.5rem;
       line-height: 1.72;
       font-size: 1.02rem;
     }
@@ -105,7 +106,7 @@
                 <span class="badge" id="surface-hdr-badge">HDR Headroom: --</span>
               </div>
             </div>
-            <div class="reader-surface-body" id="reader-body"></div>
+            <div class="reader-surface-body" id="reader-body">Quantized sensor interfaces protect users from cross-site device fingerprinting by coarsening measurements inside the host process before data crosses into JavaScript. When combined with CSS media queries such as prefers-color-scheme and forced-colors, applications can adapt reading contrast without requesting raw hardware registers. Explicit Subresource Integrity hashes pin external WebIDL specs so cached synthesis artifacts remain reproducible across reloads.</div>
             <textarea id="custom-passage-input" hidden aria-label="Custom passage text" style="margin-top:0.75rem"></textarea>
             <div class="reader-aside-note" id="reader-aside-note">
               Sidebar annotation: this non-essential note hides automatically when <code>os-presence</code> reports Focus Mode or DND active.
@@ -729,7 +730,7 @@
 
     async function loadExistingFriction() {
       try {
-        const res = await fetch(`/api/devrel-packets/${encodeURIComponent(SLUG)}`);
+        const res = await fetch(`/api/devrel-packets/${encodeURIComponent(SLUG)}?optional=1`);
         if (!res.ok) {
           renderFrictionList([]);
           return;

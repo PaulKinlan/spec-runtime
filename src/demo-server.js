@@ -36,6 +36,20 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const DEMOS_DIR = path.join(ROOT, "demos");
 export { createDefaultOriginTrialConfig };
 
+const FAVICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12"/><path d="M4 10h8"/><path d="M4 14h10"/><path d="M15 11l2 2-2 2"/></svg>';
+
+const htmlTemplateCache = new Map(); // resolvedPath -> { mtimeMs, text }
+
+function readCachedHtml(resolvedPath) {
+  const stat = fs.statSync(resolvedPath);
+  const hit = htmlTemplateCache.get(resolvedPath);
+  if (hit && hit.mtimeMs === stat.mtimeMs) return hit.text;
+  const text = fs.readFileSync(resolvedPath, "utf8");
+  htmlTemplateCache.set(resolvedPath, { mtimeMs: stat.mtimeMs, text });
+  return text;
+}
+
 const ROUTE_HANDLERS = [
   handleHostTransportRoutes,
   handleIdeRoutes,
@@ -108,93 +122,111 @@ export function createDemoServer({
   };
 
   const server = http.createServer(async (req, res) => {
-    const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
-    const pathname = reqUrl.pathname;
+    try {
+      const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
+      const pathname = reqUrl.pathname;
 
-    const ctx = {
-      server,
-      demosDir,
-      cacheDir,
-      savedIdlDir,
-      tracesDir,
-      devrelPacketsDir,
-      allowHostSynthesis,
-      runtimeTransportsDir,
-      ideDemosDir,
-      runtimeLog,
-      runtimeConfig,
-      originTrialConfig,
-      router,
-      activityBus,
-      diagnosticsStore,
-      sseClients,
-      resolveCodeAndTransports,
-      getOriginTrialPayload,
-    };
+      if (pathname === "/favicon.ico") {
+        res.writeHead(200, {
+          "content-type": "image/svg+xml; charset=utf-8",
+          "cache-control": "public, max-age=86400",
+        });
+        res.end(FAVICON_SVG);
+        return;
+      }
 
-    for (const handle of ROUTE_HANDLERS) {
-      if (await handle(req, res, reqUrl, ctx)) return;
-    }
+      const ctx = {
+        server,
+        demosDir,
+        cacheDir,
+        savedIdlDir,
+        tracesDir,
+        devrelPacketsDir,
+        allowHostSynthesis,
+        runtimeTransportsDir,
+        ideDemosDir,
+        runtimeLog,
+        runtimeConfig,
+        originTrialConfig,
+        router,
+        activityBus,
+        diagnosticsStore,
+        sseClients,
+        resolveCodeAndTransports,
+        getOriginTrialPayload,
+      };
 
-    let relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    if (!path.extname(relPath) && !relPath.endsWith("/")) {
-      const withHtml = `${relPath}.html`;
-      if (fs.existsSync(path.join(demosDir, withHtml))) relPath = withHtml;
-    }
-    const resolved = resolveSafeFile(demosDir, relPath);
-    if (!resolved) {
-      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      res.end("Not found");
-      return;
-    }
+      for (const handle of ROUTE_HANDLERS) {
+        if (await handle(req, res, reqUrl, ctx)) return;
+      }
 
-    const ext = path.extname(resolved).toLowerCase();
-    if (ext === ".html") {
-      const rawHtml = fs.readFileSync(resolved, "utf8");
-      const permSnap = router?.getPermissionsSnapshot?.() || { autoConsent: Boolean(router?.autoConsent), pending: [] };
-      const providerInfo = resolveProvider(process.env, runtimeConfig.get());
-      const diagSummary = diagnosticsStore.getSnapshot().summary;
-      const renderedHtml = renderWorkbenchSsrHtml(rawHtml, {
-        pathname,
-        searchParams: reqUrl.searchParams,
-        providerInfo,
-        autoConsent: Boolean(permSnap.autoConsent),
-        pendingConsents: Array.isArray(permSnap.pending) ? permSnap.pending : [],
-        diagnosticsTotal: diagSummary?.total || 0,
-      });
-      res.writeHead(200, {
-        "content-type": MIME_BY_EXT[ext] || "text/html; charset=utf-8",
-        "cache-control": "no-store",
-      });
-      res.end(renderedHtml);
-      return;
-    }
+      let relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+      if (!path.extname(relPath) && !relPath.endsWith("/")) {
+        const withHtml = `${relPath}.html`;
+        if (fs.existsSync(path.join(demosDir, withHtml))) relPath = withHtml;
+      }
+      const resolved = resolveSafeFile(demosDir, relPath);
+      if (!resolved) {
+        res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+        res.end("Not found");
+        return;
+      }
 
-    if (ext === ".css" || ext === ".js" || ext === ".mjs") {
-      const stat = fs.statSync(resolved);
-      const etag = `"${Math.trunc(stat.mtimeMs)}-${stat.size}"`;
-      if (req.headers["if-none-match"] === etag) {
-        res.writeHead(304, {
+      const ext = path.extname(resolved).toLowerCase();
+      if (ext === ".html") {
+        const rawHtml = readCachedHtml(resolved);
+        const permSnap = router?.getPermissionsSnapshot?.() || { autoConsent: Boolean(router?.autoConsent), pending: [] };
+        const providerInfo = resolveProvider(process.env, runtimeConfig.get());
+        const diagSummary = diagnosticsStore.getSnapshot().summary;
+        const renderedHtml = renderWorkbenchSsrHtml(rawHtml, {
+          pathname,
+          searchParams: reqUrl.searchParams,
+          providerInfo,
+          autoConsent: Boolean(permSnap.autoConsent),
+          pendingConsents: Array.isArray(permSnap.pending) ? permSnap.pending : [],
+          diagnosticsTotal: diagSummary?.total || 0,
+        });
+        res.writeHead(200, {
+          "content-type": MIME_BY_EXT[ext] || "text/html; charset=utf-8",
+          "cache-control": "no-store",
+        });
+        res.end(renderedHtml);
+        return;
+      }
+
+      if (ext === ".css" || ext === ".js" || ext === ".mjs") {
+        const stat = fs.statSync(resolved);
+        const etag = `"${Math.trunc(stat.mtimeMs)}-${stat.size}"`;
+        if (req.headers["if-none-match"] === etag) {
+          res.writeHead(304, {
+            etag,
+            "cache-control": "no-cache",
+          });
+          res.end();
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": MIME_BY_EXT[ext] || "application/octet-stream",
           etag,
           "cache-control": "no-cache",
         });
-        res.end();
+        fs.createReadStream(resolved).pipe(res);
         return;
       }
+
       res.writeHead(200, {
         "content-type": MIME_BY_EXT[ext] || "application/octet-stream",
-        etag,
-        "cache-control": "no-cache",
+        "cache-control": "no-store",
       });
       fs.createReadStream(resolved).pipe(res);
-      return;
+    } catch (err) {
+      if (!res.headersSent && !res.writableEnded) {
+        res.writeHead(500, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      } else if (!res.writableEnded) {
+        try { res.end(); } catch {}
+      }
     }
-
-    res.writeHead(200, {
-      "content-type": MIME_BY_EXT[ext] || "application/octet-stream",
-      "cache-control": "no-store",
-    });
-    fs.createReadStream(resolved).pipe(res);
   });
 
   server.on("close", () => {

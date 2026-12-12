@@ -481,5 +481,12 @@ export class TransportRouter {
       } catch {}
     }
     this.activeSubscriptions.clear();
+    for (const transport of this.transports.values()) {
+      if (typeof transport?.close === "function") {
+        try {
+          transport.close();
+        } catch {}
+      }
+    }
   }
 }

@@ -4,6 +4,23 @@ import { resolveProvider, synthesizeAndVerify } from "./llm-bridge.js";
 import { buildLazySpecProxyScript } from "./proxy-shells.js";
 import { extractCapabilitySpecs, extractSpecDigestFromHtml, injectSynthesizedShims, sha256Hex, verifySriIntegrity } from "./spec-parser.js";
 
+const inFlightSynthesis = new Map();
+
+function coalesceInFlight(key, enabled, fn) {
+  if (!enabled || !key) return fn();
+  const existing = inFlightSynthesis.get(key);
+  if (existing) return existing;
+  const promise = Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      if (inFlightSynthesis.get(key) === promise) {
+        inFlightSynthesis.delete(key);
+      }
+    });
+  inFlightSynthesis.set(key, promise);
+  return promise;
+}
+
 export function computeEagerArtifactKey(spec, transportSchema, providerInfo) {
   return sha256Hex(
     JSON.stringify({
@@ -108,26 +125,29 @@ export async function processHtmlDocument({
         const cacheHit = Boolean(cachedArtifact?.code);
 
         if (!cachedArtifact) {
-          const synth = await synthesizeAndVerify(spec, { router, llmOptions, env, job });
-          cachedArtifact = {
-            artifactKey,
-            specHash: spec.specHash,
-            mount: spec.mount,
-            transport: spec.transport,
-            format: spec.format,
-            sourceKind: spec.sourceKind,
-            mode: spec.mode || "eager",
-            integrity: spec.integrity,
-            provider: synth.provider,
-            model: synth.model,
-            googleApi: providerInfo.googleApi || null,
-            attempts: synth.attempts,
-            verification: synth.verification,
-            synthesisMs: synth.synthesisMs,
-            generatedAt: Date.now(),
-            code: synth.code,
-          };
-          if (useCache) putCachedArtifact(artifactKey, cachedArtifact, cacheDir);
+          cachedArtifact = await coalesceInFlight(`eager::${cacheDir}::${artifactKey}`, useCache, async () => {
+            const synth = await synthesizeAndVerify(spec, { router, llmOptions, env, job });
+            const record = {
+              artifactKey,
+              specHash: spec.specHash,
+              mount: spec.mount,
+              transport: spec.transport,
+              format: spec.format,
+              sourceKind: spec.sourceKind,
+              mode: spec.mode || "eager",
+              integrity: spec.integrity,
+              provider: synth.provider,
+              model: synth.model,
+              googleApi: providerInfo.googleApi || null,
+              attempts: synth.attempts,
+              verification: synth.verification,
+              synthesisMs: synth.synthesisMs,
+              generatedAt: Date.now(),
+              code: synth.code,
+            };
+            if (useCache) putCachedArtifact(artifactKey, record, cacheDir);
+            return record;
+          });
         } else {
           job?.stage("cache-hit", `Loaded verified shim from cache (${cachedArtifact.provider}/${cachedArtifact.model})`);
           job?.codeDelta(cachedArtifact.code, 1);
@@ -268,27 +288,30 @@ export async function materializeLazySpec({
     const cacheHit = Boolean(cachedArtifact?.code);
 
     if (!cachedArtifact) {
-      const synth = await synthesizeAndVerify(spec, { router, llmOptions, env, job });
-      cachedArtifact = {
-        artifactKey,
-        specHash: spec.specHash,
-        mount: spec.mount,
-        transport: spec.transport,
-        format: spec.format,
-        sourceKind: spec.sourceKind,
-        mode: "lazy-proxy",
-        href: spec.href,
-        integrity: spec.integrity,
-        provider: synth.provider,
-        model: synth.model,
-        googleApi: providerInfo.googleApi || null,
-        attempts: synth.attempts,
-        verification: synth.verification,
-        synthesisMs: synth.synthesisMs,
-        generatedAt: Date.now(),
-        code: synth.code,
-      };
-      if (useCache) putCachedArtifact(artifactKey, cachedArtifact, cacheDir);
+      cachedArtifact = await coalesceInFlight(`lazy::${cacheDir}::${artifactKey}`, useCache, async () => {
+        const synth = await synthesizeAndVerify(spec, { router, llmOptions, env, job });
+        const record = {
+          artifactKey,
+          specHash: spec.specHash,
+          mount: spec.mount,
+          transport: spec.transport,
+          format: spec.format,
+          sourceKind: spec.sourceKind,
+          mode: "lazy-proxy",
+          href: spec.href,
+          integrity: spec.integrity,
+          provider: synth.provider,
+          model: synth.model,
+          googleApi: providerInfo.googleApi || null,
+          attempts: synth.attempts,
+          verification: synth.verification,
+          synthesisMs: synth.synthesisMs,
+          generatedAt: Date.now(),
+          code: synth.code,
+        };
+        if (useCache) putCachedArtifact(artifactKey, record, cacheDir);
+        return record;
+      });
     } else {
       job?.stage("cache-hit", `Loaded cached lazy spec (${cachedArtifact.provider}/${cachedArtifact.model})`);
       job?.codeDelta(cachedArtifact.code, 1);
@@ -412,7 +435,9 @@ export async function discoverAndMaterializeApi({
       };
     }
 
-    const res = await discoverApi({ request, router, llmOptions, env, job });
+    const res = await coalesceInFlight(`discover::${cacheDir}::${artifactKey}`, useCache, () =>
+      discoverApi({ request, router, llmOptions, env, job }),
+    );
     const resolveMs = Date.now() - t0;
 
     if (res.status === "unsupported") {

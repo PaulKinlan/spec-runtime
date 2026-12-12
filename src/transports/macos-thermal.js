@@ -19,32 +19,60 @@ export function parsePmsetBattery(raw) {
   };
 }
 
-export function createMacosThermalTransport({ execImpl = execFileAsync } = {}) {
-  async function readSnapshot() {
-    let thermal = { thermalState: "nominal", thermalLevel: 0, lowPowerMode: false };
-    let battery = { powerSource: "unknown", batteryPercent: null, charging: false, remaining: null };
+export function createMacosThermalTransport({ execImpl = execFileAsync, cacheTtlMs = 500 } = {}) {
+  const isDefaultExec = execImpl === execFileAsync;
+  let cachedSnap = null;
+  let cachedAt = 0;
+  let inFlightRead = null;
 
-    if (process.platform === "darwin") {
-      const bin = ensureHelperBinary("thermal");
-      const [thermRes, battRes] = await Promise.allSettled([
-        bin.ok ? execImpl(bin.path, [], { timeout: 2000 }) : Promise.reject(new Error("no-bin")),
-        execImpl("pmset", ["-g", "batt"], { timeout: 2000 }),
-      ]);
-      if (thermRes.status === "fulfilled") {
-        try {
-          thermal = JSON.parse(thermRes.value.stdout.trim());
-        } catch {}
-      }
-      if (battRes.status === "fulfilled") {
-        battery = parsePmsetBattery(battRes.value.stdout);
-      }
+  async function readSnapshot() {
+    const now = Date.now();
+    if (isDefaultExec && cachedSnap && now - cachedAt < cacheTtlMs) {
+      return { ...cachedSnap, measuredAt: now };
+    }
+    if (isDefaultExec && inFlightRead) {
+      return inFlightRead;
     }
 
-    return {
-      ...thermal,
-      ...battery,
-      measuredAt: Date.now(),
-    };
+    const work = (async () => {
+      let thermal = { thermalState: "nominal", thermalLevel: 0, lowPowerMode: false };
+      let battery = { powerSource: "unknown", batteryPercent: null, charging: false, remaining: null };
+
+      if (process.platform === "darwin") {
+        const bin = ensureHelperBinary("thermal");
+        const [thermRes, battRes] = await Promise.allSettled([
+          bin.ok ? execImpl(bin.path, [], { timeout: 2000 }) : Promise.reject(new Error("no-bin")),
+          execImpl("pmset", ["-g", "batt"], { timeout: 2000 }),
+        ]);
+        if (thermRes.status === "fulfilled") {
+          try {
+            thermal = JSON.parse(thermRes.value.stdout.trim());
+          } catch {}
+        }
+        if (battRes.status === "fulfilled") {
+          battery = parsePmsetBattery(battRes.value.stdout);
+        }
+      }
+
+      const result = {
+        ...thermal,
+        ...battery,
+        measuredAt: Date.now(),
+      };
+      if (isDefaultExec) {
+        cachedSnap = result;
+        cachedAt = result.measuredAt;
+      }
+      return result;
+    })();
+
+    if (isDefaultExec) {
+      inFlightRead = work.finally(() => {
+        inFlightRead = null;
+      });
+      return inFlightRead;
+    }
+    return work;
   }
 
   return {

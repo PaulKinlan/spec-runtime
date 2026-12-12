@@ -248,6 +248,9 @@ export function createOsAudioStateTransport({
   let useMockOnly = Boolean(mockState);
   let state = normalizeAudioFields(mockState || initialState || DEFAULT_AUDIO_STATE);
   let lastSource = mockState ? "mock-fixture" : `${platform}-state`;
+  const probeCacheTtlMs = 1500;
+  let lastProbeAt = 0;
+  let inFlightProbe = null;
 
   const changeListeners = new Set();
   const headPoseListeners = new Set();
@@ -298,25 +301,45 @@ export function createOsAudioStateTransport({
 
   async function readAudioState() {
     if (!useMockOnly && probeSystem && platform === "darwin") {
-      const probed = await probeDarwinSystemProfiler();
-      if (probed.ok) {
-        state = normalizeAudioFields(
-          {
-            outputRoute: probed.outputRoute,
-            inputDevice: probed.inputDevice,
-            spatialAudioSupported: probed.spatialAudioSupported,
-            sampleRateHz: probed.sampleRateHz,
-            noiseSuppressionActive: probed.noiseSuppressionActive,
-            // Preserve synced micMuted across hardware probes.
-            micMuted: state.micMuted,
-          },
-          state,
-        );
-        lastSource = "darwin-system-profiler";
+      const now = nowFn();
+      if (!hasCustomExec && lastProbeAt > 0 && now - lastProbeAt < probeCacheTtlMs) {
         return snapshot(lastSource);
       }
-      lastSource = "darwin-fallback";
-      return snapshot(lastSource);
+      if (!hasCustomExec && inFlightProbe) {
+        return inFlightProbe;
+      }
+
+      const work = (async () => {
+        const probed = await probeDarwinSystemProfiler();
+        if (probed.ok) {
+          state = normalizeAudioFields(
+            {
+              outputRoute: probed.outputRoute,
+              inputDevice: probed.inputDevice,
+              spatialAudioSupported: probed.spatialAudioSupported,
+              sampleRateHz: probed.sampleRateHz,
+              noiseSuppressionActive: probed.noiseSuppressionActive,
+              // Preserve synced micMuted across hardware probes.
+              micMuted: state.micMuted,
+            },
+            state,
+          );
+          lastSource = "darwin-system-profiler";
+          lastProbeAt = nowFn();
+          return snapshot(lastSource);
+        }
+        lastSource = "darwin-fallback";
+        lastProbeAt = nowFn();
+        return snapshot(lastSource);
+      })();
+
+      if (!hasCustomExec) {
+        inFlightProbe = work.finally(() => {
+          inFlightProbe = null;
+        });
+        return inFlightProbe;
+      }
+      return work;
     }
 
     return snapshot(useMockOnly ? "mock-fixture" : `${platform}-fallback`);
@@ -351,6 +374,7 @@ export function createOsAudioStateTransport({
   }
 
   function setMockState(nextState) {
+    lastProbeAt = 0;
     if (nextState === null || nextState === undefined) {
       useMockOnly = false;
       state = normalizeAudioFields(DEFAULT_AUDIO_STATE);

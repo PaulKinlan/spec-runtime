@@ -514,11 +514,21 @@ export async function handleSpecLabRoutes(req, res, reqUrl, ctx) {
     try {
       const packet = getFeaturePacket(slug, devrelPacketsDir);
       if (!packet) {
+        if (reqUrl.searchParams.get("optional") === "1") {
+          sendJson(res, 200, {
+            ok: true,
+            found: false,
+            packet: null,
+            denominators: computeFrictionDenominators([]),
+          });
+          return true;
+        }
         sendJson(res, 404, { ok: false, error: `Feature packet '${slug}' not found` });
         return true;
       }
       sendJson(res, 200, {
         ok: true,
+        found: true,
         packet,
         denominators: computeFrictionDenominators(packet.friction || []),
       });

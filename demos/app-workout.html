@@ -169,7 +169,7 @@ backed by Foundation ProcessInfo.thermalState and `pmset -g batt`. Dispatches
             <button type="button" class="primary" id="btn-workout-start">Start Workout</button>
             <button type="button" id="btn-workout-stop" disabled>Stop Workout</button>
             <button type="button" id="btn-ble-scan">Scan BLE Devices</button>
-            <span class="badge" id="runtime-mode-badge">Detecting runtime...</span>
+            <span class="badge" id="runtime-mode-badge" style="min-width:9.5rem;text-align:center;white-space:nowrap">Detecting...</span>
           </div>
 
           <div class="os-grid">
@@ -397,7 +397,7 @@ backed by Foundation ProcessInfo.thermalState and `pmset -g batt`. Dispatches
     const hasEagerThermal = Boolean(navigator.thermal);
     const hasProxy = Boolean(window.api || typeof window.__specRuntimeCall === "function");
     if (hasEagerHr || hasEagerHaptics || hasEagerThermal) {
-      runtimeBadge.textContent = "Mode: Eager WebIDL Shims";
+      runtimeBadge.textContent = "Mode: Eager Shims";
       runtimeBadge.className = "badge ok";
     } else if (hasProxy) {
       runtimeBadge.textContent = "Mode: window.api Fallback";
@@ -974,7 +974,7 @@ backed by Foundation ProcessInfo.thermalState and `pmset -g batt`. Dispatches
 
     async function loadExistingFriction() {
       try {
-        const res = await fetch(`/api/devrel-packets/${encodeURIComponent(SLUG)}`);
+        const res = await fetch(`/api/devrel-packets/${encodeURIComponent(SLUG)}?optional=1`);
         if (!res.ok) {
           renderFrictionList([]);
           return;

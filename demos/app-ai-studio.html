@@ -806,7 +806,7 @@
 
     async function loadExistingFriction() {
       try {
-        const res = await fetch(`/api/devrel-packets/${encodeURIComponent(SLUG)}`);
+        const res = await fetch(`/api/devrel-packets/${encodeURIComponent(SLUG)}?optional=1`);
         if (!res.ok) {
           renderFrictionList([]);
           return;

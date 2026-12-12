@@ -695,7 +695,9 @@ test("Preview srcdoc iframe shares parent window.api proxy across runs without r
   const sharedCss = fs.readFileSync(path.join(DEMOS_DIR, "shared.css"), "utf8");
   assert.match(sharedCss, /\.wb-ce-stage\s*>\s*pre\.wb-ce-highlight\s*\{[^}]*user-select:\s*none/s);
   assert.match(sharedCss, /\.wb-timer-badge\s*\{[^}]*flex-shrink:\s*0/s);
-  assert.match(sharedCss, /\.prim-bp-grid\s*\{[^}]*min-height:\s*11\.5rem/s);
+  assert.match(sharedCss, /\.prim-bp-grid\s*\{[^}]*min-height:\s*15\.25rem/s);
+  assert.match(sharedCss, /#hf-curated-chips\s*\{[^}]*min-height:\s*5\.5rem/s);
+  assert.match(sharedCss, /\.wb-speed-presets\s*\{/);
 
   const synthSrc = fs.readFileSync(path.join(ROOT_DIR, "src/surface-synthesizer.js"), "utf8");
   assert.ok(synthSrc.includes("scheduleRelayout()"));

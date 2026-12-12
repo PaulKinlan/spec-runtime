@@ -5,6 +5,18 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const DEFAULT_ARTIFACTS_DIR = path.join(ROOT, ".cache", "artifacts");
 
+const MAX_MEMORY_CACHE_ENTRIES = 256;
+const memoryCache = new Map(); // fullPath -> { mtimeMs, artifact }
+
+function touchMemoryCache(fullPath, entry) {
+  memoryCache.delete(fullPath);
+  memoryCache.set(fullPath, entry);
+  if (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey !== undefined) memoryCache.delete(oldestKey);
+  }
+}
+
 export function artifactPath(key, cacheDir = DEFAULT_ARTIFACTS_DIR) {
   const safe = String(key || "");
   if (!/^[a-f0-9_-]+$/i.test(safe)) {
@@ -14,19 +26,40 @@ export function artifactPath(key, cacheDir = DEFAULT_ARTIFACTS_DIR) {
 }
 
 export function getCachedArtifact(key, cacheDir = DEFAULT_ARTIFACTS_DIR) {
-  const p = artifactPath(key, cacheDir);
-  if (!fs.existsSync(p)) return null;
+  const p = path.resolve(artifactPath(key, cacheDir));
+  let stat;
   try {
-    return JSON.parse(fs.readFileSync(p, "utf8"));
+    stat = fs.statSync(p);
   } catch {
+    memoryCache.delete(p);
+    return null;
+  }
+  const hit = memoryCache.get(p);
+  if (hit && hit.mtimeMs === stat.mtimeMs) {
+    touchMemoryCache(p, hit);
+    return hit.artifact;
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(p, "utf8"));
+    touchMemoryCache(p, { mtimeMs: stat.mtimeMs, artifact: parsed });
+    return parsed;
+  } catch {
+    memoryCache.delete(p);
     return null;
   }
 }
 
 export function putCachedArtifact(key, artifact, cacheDir = DEFAULT_ARTIFACTS_DIR) {
   fs.mkdirSync(cacheDir, { recursive: true });
-  const p = artifactPath(key, cacheDir);
-  fs.writeFileSync(p, JSON.stringify(artifact, null, 2), "utf8");
+  const p = path.resolve(artifactPath(key, cacheDir));
+  const payload = JSON.stringify(artifact, null, 2);
+  fs.writeFileSync(p, payload, "utf8");
+  try {
+    const stat = fs.statSync(p);
+    touchMemoryCache(p, { mtimeMs: stat.mtimeMs, artifact });
+  } catch {
+    memoryCache.delete(p);
+  }
   return p;
 }
 
@@ -35,14 +68,21 @@ export function listCachedArtifacts(cacheDir = DEFAULT_ARTIFACTS_DIR) {
   const out = [];
   for (const name of fs.readdirSync(cacheDir)) {
     if (!name.endsWith(".json")) continue;
-    try {
-      out.push(JSON.parse(fs.readFileSync(path.join(cacheDir, name), "utf8")));
-    } catch {}
+    const key = name.slice(0, -".json".length);
+    if (!/^[a-f0-9_-]+$/i.test(key)) continue;
+    const item = getCachedArtifact(key, cacheDir);
+    if (item) out.push(item);
   }
   return out.sort((a, b) => Number(b.generatedAt || 0) - Number(a.generatedAt || 0));
 }
 
 export function clearCachedArtifacts(cacheDir = DEFAULT_ARTIFACTS_DIR) {
+  const resolvedDir = path.resolve(cacheDir);
+  for (const key of [...memoryCache.keys()]) {
+    if (key.startsWith(resolvedDir + path.sep)) {
+      memoryCache.delete(key);
+    }
+  }
   if (!fs.existsSync(cacheDir)) return 0;
   let removed = 0;
   for (const name of fs.readdirSync(cacheDir)) {

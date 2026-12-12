@@ -1,13 +1,16 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { ensureHelperBinary } from "../build-helpers.js";
+import { createLineHelperDaemon } from "./helper-daemon.js";
 
 const execFileAsync = promisify(execFile);
 export const ALLOWED_HAPTIC_PATTERNS = new Set(["generic", "alignment", "levelChange"]);
 export const HAPTICS_COOLDOWN_MS = 50; // 20 Hz ceiling per origin
 
 export function createMacosHapticsTransport({ execImpl = execFileAsync, nowFn = () => Date.now() } = {}) {
+  const isDefaultExec = execImpl === execFileAsync;
   const lastTriggerByOrigin = new Map();
+  const daemon = isDefaultExec ? createLineHelperDaemon({ args: ["--daemon"], idleMs: 30_000, timeoutMs: 2000 }) : null;
 
   return {
     name: "macos-haptics",
@@ -51,8 +54,21 @@ export function createMacosHapticsTransport({ execImpl = execFileAsync, nowFn = 
         return { ok: true, pattern, cooldownMs: HAPTICS_COOLDOWN_MS, simulated: true, reason: bin.reason, ts: now };
       }
 
+      if (daemon) {
+        try {
+          await daemon.send(bin.path, pattern, 2000);
+          return { ok: true, pattern, cooldownMs: HAPTICS_COOLDOWN_MS, simulated: false, ts: now };
+        } catch {
+          // Fall back cleanly to single-shot binary invocation if daemon fails.
+        }
+      }
+
       await execImpl(bin.path, [pattern], { timeout: 2000 });
       return { ok: true, pattern, cooldownMs: HAPTICS_COOLDOWN_MS, simulated: false, ts: now };
+    },
+
+    close() {
+      daemon?.close();
     },
   };
 }

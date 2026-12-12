@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { createBaseBrowserGlobals, createTrackedTimers, resolveGlobalMount } from "./vm-sandbox.js";
 
 const ALLOWED_HAPTIC_PATTERNS = new Set(["generic", "alignment", "levelChange"]);
 const ALLOWED_MDNS_SERVICES = new Set([
@@ -1360,30 +1361,10 @@ export function mockRuntimeSubscribe(transport, method, paramsOrCb, onEventMaybe
   };
 }
 
-function resolveMount(sandbox, mountPath) {
-  const parts = String(mountPath || "").split(".");
-  let cur = sandbox.navigator;
-  if (parts[0] === "window" || parts[0] === "self" || parts[0] === "globalThis") {
-    parts.shift();
-    cur = sandbox.window;
-  } else if (parts[0] === "navigator") {
-    parts.shift();
-    cur = sandbox.navigator;
-  } else {
-    cur = sandbox.window;
-  }
-  for (const key of parts) {
-    if (!cur || (typeof cur !== "object" && typeof cur !== "function")) return undefined;
-    cur = cur[key];
-  }
-  return cur;
-}
-
 function createSandbox(spec, sandboxOpts = {}) {
   const calls = [];
   const mockState = {};
-  const activeTimeouts = new Set();
-  const activeIntervals = new Set();
+  const timers = createTrackedTimers();
   let activeSubs = 0;
   let totalSubsCreated = 0;
   let subCallback = null;
@@ -1393,64 +1374,11 @@ function createSandbox(spec, sandboxOpts = {}) {
     transportSchemas: sandboxOpts?.transportSchemas || null,
   };
 
-  const trackedSetTimeout = (fn, ms, ...args) => {
-    const id = setTimeout(() => {
-      activeTimeouts.delete(id);
-      fn(...args);
-    }, ms);
-    activeTimeouts.add(id);
-    return id;
-  };
-  const trackedClearTimeout = (id) => {
-    activeTimeouts.delete(id);
-    clearTimeout(id);
-  };
-  const trackedSetInterval = (fn, ms, ...args) => {
-    const id = setInterval(fn, ms, ...args);
-    activeIntervals.add(id);
-    return id;
-  };
-  const trackedClearInterval = (id) => {
-    activeIntervals.delete(id);
-    clearInterval(id);
-  };
-
-  class MockCustomEvent extends Event {
-    constructor(type, init = {}) {
-      super(type, init);
-      this.detail = init?.detail ?? null;
-    }
-  }
-
   const sandbox = {
+    ...createBaseBrowserGlobals(timers),
     navigator: {
       userActivation: { isActive: true, hasBeenActive: true },
     },
-    EventTarget,
-    Event,
-    CustomEvent: MockCustomEvent,
-    AbortController,
-    AbortSignal,
-    DataView,
-    Uint8Array,
-    ArrayBuffer,
-    TextEncoder,
-    TextDecoder,
-    DOMException,
-    Error,
-    TypeError,
-    RangeError,
-    Math,
-    Date,
-    JSON,
-    Promise,
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
-    setInterval: trackedSetInterval,
-    clearInterval: trackedClearInterval,
-    queueMicrotask,
-    console,
-    performance: { now: () => Date.now() },
     __specInstalledApis: Object.create(null),
     __specCapturedUserActivation: true,
     __specRuntimeCall: async (transport, method, params = {}) => {
@@ -1461,8 +1389,8 @@ function createSandbox(spec, sandboxOpts = {}) {
       calls.push({ kind: "subscribe", transport, method, params });
       const unsub = mockRuntimeSubscribe(transport, method, params, onEvent, {
         ...runtimeMeta,
-        setTimeout: trackedSetTimeout,
-        clearTimeout: trackedClearTimeout,
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
         onUnsubscribe: () => {
           activeSubs = Math.max(0, activeSubs - 1);
         },
@@ -1484,13 +1412,8 @@ function createSandbox(spec, sandboxOpts = {}) {
     calls,
     emitSubEvent: (evt) => subCallback?.(evt),
     stats: () => ({ activeSubs, totalSubsCreated }),
-    mount: () => resolveMount(sandbox, spec.mount),
-    cleanup: () => {
-      for (const id of activeTimeouts) clearTimeout(id);
-      activeTimeouts.clear();
-      for (const id of activeIntervals) clearInterval(id);
-      activeIntervals.clear();
-    },
+    mount: () => resolveGlobalMount(sandbox, spec.mount),
+    cleanup: timers.cleanup,
   };
 }
 
@@ -1967,6 +1890,8 @@ export async function verifySynthesizedShim(spec, code) {
       error: String(err?.stack || err?.message || err).slice(0, 600),
       durationMs: Date.now() - start,
     };
+  } finally {
+    env.cleanup();
   }
 }
 
@@ -2134,6 +2059,8 @@ export async function verifyDiscoveredApi(
       error: String(err?.stack || err?.message || err).slice(0, 600),
       durationMs: Date.now() - start,
     };
+  } finally {
+    env.cleanup();
   }
 }
 

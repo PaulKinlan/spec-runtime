@@ -100,6 +100,16 @@ export function createStandaloneServer({
 
     const filePath = resolveSafeStaticPath(rootDir, urlObj.pathname);
     if (!filePath) {
+      if (urlObj.pathname === "/favicon.ico") {
+        const svg =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12"/><path d="M4 10h8"/><path d="M4 14h10"/><path d="M15 11l2 2-2 2"/></svg>';
+        res.writeHead(200, {
+          "content-type": "image/svg+xml; charset=utf-8",
+          "cache-control": "public, max-age=86400",
+        });
+        res.end(method === "HEAD" ? undefined : svg);
+        return;
+      }
       res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
       res.end("Not Found");
       return;

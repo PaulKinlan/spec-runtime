@@ -95,10 +95,17 @@ export function verifySriIntegrity(text, integrityAttr) {
   throw new Error(`Unsupported or malformed integrity attribute: ${raw}`);
 }
 
+const HAS_SPEC_DECLARATION_RE = /text\/spec|capability-spec|\brel\s*=\s*["']?[^"'>]*\bspec\b/i;
+
 export async function extractCapabilitySpecs(html, { baseUrl = "http://127.0.0.1/", fetchSpec } = {}) {
-  const doc = parse(html, { sourceCodeLocationInfo: true });
+  const rawHtml = String(html || "");
+  if (!rawHtml || !HAS_SPEC_DECLARATION_RE.test(rawHtml)) {
+    return [];
+  }
+
+  const doc = parse(rawHtml, { sourceCodeLocationInfo: true });
   const elements = walkElements(doc);
-  const specs = [];
+  const entries = [];
 
   for (const el of elements) {
     const tag = String(el.tagName || "").toLowerCase();
@@ -113,17 +120,20 @@ export async function extractCapabilitySpecs(html, { baseUrl = "http://127.0.0.1
 
       const endOffset = el.sourceCodeLocation?.endOffset;
       const specHash = sha256Hex(JSON.stringify({ mount, transport, format, text }));
-      specs.push({
-        sourceKind: "inline-script",
-        mode: "eager",
-        mount,
-        transport,
-        format,
-        text,
-        integrity: null,
-        href: null,
-        specHash,
-        insertAt: typeof endOffset === "number" ? endOffset : null,
+      entries.push({
+        kind: "ready",
+        spec: {
+          sourceKind: "inline-script",
+          mode: "eager",
+          mount,
+          transport,
+          format,
+          text,
+          integrity: null,
+          href: null,
+          specHash,
+          insertAt: typeof endOffset === "number" ? endOffset : null,
+        },
       });
     } else if (tag === "link" && attrs.rel?.toLowerCase().split(/\s+/).includes("capability-spec")) {
       const href = (attrs.href || "").trim();
@@ -137,21 +147,14 @@ export async function extractCapabilitySpecs(html, { baseUrl = "http://127.0.0.1
       }
 
       const resolvedUrl = new URL(href, baseUrl).toString();
-      const text = String(await fetchSpec(resolvedUrl)).trim();
-      if (integrity) verifySriIntegrity(text, integrity);
-
       const endOffset = el.sourceCodeLocation?.endOffset;
-      const specHash = sha256Hex(JSON.stringify({ mount, transport, format, integrity, text }));
-      specs.push({
-        sourceKind: "external-link",
-        mode: "eager",
+      entries.push({
+        kind: "external-link",
+        resolvedUrl,
         mount,
         transport,
         format,
-        text,
         integrity,
-        href: resolvedUrl,
-        specHash,
         insertAt: typeof endOffset === "number" ? endOffset : null,
       });
     } else if (tag === "link" && attrs.rel?.toLowerCase().split(/\s+/).includes("spec")) {
@@ -170,41 +173,90 @@ export async function extractCapabilitySpecs(html, { baseUrl = "http://127.0.0.1
         if (typeof fetchSpec !== "function") {
           throw new Error(`Eager <link rel="spec" href="${href}"> requires fetchSpec`);
         }
-        const rawText = String(await fetchSpec(resolvedUrl));
-        if (integrity) verifySriIntegrity(rawText, integrity);
-        const text = extractSpecDigestFromHtml(rawText);
-        const specHash = sha256Hex(JSON.stringify({ mount, transport, format, integrity, text }));
-        specs.push({
-          sourceKind: "external-spec",
-          mode: "eager",
+        entries.push({
+          kind: "external-spec",
+          resolvedUrl,
           mount,
           transport,
           format,
-          text,
           integrity,
-          href: resolvedUrl,
-          specHash,
           insertAt: typeof endOffset === "number" ? endOffset : null,
         });
       } else {
         const specHash = sha256Hex(JSON.stringify({ mount, transport, format, integrity, href: resolvedUrl, mode: "lazy-proxy" }));
-        specs.push({
-          sourceKind: "external-spec-proxy",
-          mode: "lazy-proxy",
-          mount,
-          transport,
-          format,
-          text: null,
-          integrity,
-          href: resolvedUrl,
-          specHash,
-          insertAt: typeof endOffset === "number" ? endOffset : null,
+        entries.push({
+          kind: "ready",
+          spec: {
+            sourceKind: "external-spec-proxy",
+            mode: "lazy-proxy",
+            mount,
+            transport,
+            format,
+            text: null,
+            integrity,
+            href: resolvedUrl,
+            specHash,
+            insertAt: typeof endOffset === "number" ? endOffset : null,
+          },
         });
       }
     }
   }
 
-  return specs;
+  return Promise.all(
+    entries.map(async (entry) => {
+      if (entry.kind === "ready") return entry.spec;
+      if (entry.kind === "external-link") {
+        const text = String(await fetchSpec(entry.resolvedUrl)).trim();
+        if (entry.integrity) verifySriIntegrity(text, entry.integrity);
+        const specHash = sha256Hex(
+          JSON.stringify({
+            mount: entry.mount,
+            transport: entry.transport,
+            format: entry.format,
+            integrity: entry.integrity,
+            text,
+          }),
+        );
+        return {
+          sourceKind: "external-link",
+          mode: "eager",
+          mount: entry.mount,
+          transport: entry.transport,
+          format: entry.format,
+          text,
+          integrity: entry.integrity,
+          href: entry.resolvedUrl,
+          specHash,
+          insertAt: entry.insertAt,
+        };
+      }
+      const rawText = String(await fetchSpec(entry.resolvedUrl));
+      if (entry.integrity) verifySriIntegrity(rawText, entry.integrity);
+      const text = extractSpecDigestFromHtml(rawText);
+      const specHash = sha256Hex(
+        JSON.stringify({
+          mount: entry.mount,
+          transport: entry.transport,
+          format: entry.format,
+          integrity: entry.integrity,
+          text,
+        }),
+      );
+      return {
+        sourceKind: "external-spec",
+        mode: "eager",
+        mount: entry.mount,
+        transport: entry.transport,
+        format: entry.format,
+        text,
+        integrity: entry.integrity,
+        href: entry.resolvedUrl,
+        specHash,
+        insertAt: entry.insertAt,
+      };
+    }),
+  );
 }
 
 function escapeInlineScript(js) {

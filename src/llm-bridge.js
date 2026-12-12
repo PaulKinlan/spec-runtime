@@ -8,18 +8,80 @@ import { synthesizeMock, synthesizePureSoftwareMock } from "./mocks/llm-shim-moc
 
 export { synthesizeMock, synthesizePureSoftwareMock };
 
+const DEFAULT_LLM_TIMEOUT_MS = 90_000;
+const MINIMAL_REASONING_MODELS_RE = /^gemini-(?:3\.5-flash|3\.6-flash|3\.5-flash-lite|nano-banana)/i;
+const GOOGLE_LEVEL_REASONING_RE = /^gemini-(?:4-|3\.[5-9]|3-)/i;
+const VALID_REASONING_LEVELS = new Set(["none", "minimal", "low", "medium", "high", "xhigh"]);
+
+export function resolveSynthesisReasoning(providerInfo, { attempt = 1, task = "synthesize", env = process.env, llmOptions = {} } = {}) {
+  const override = String(llmOptions?.reasoning || env?.SPEC_LLM_REASONING || "").trim().toLowerCase();
+  if (override && override !== "auto") {
+    return VALID_REASONING_LEVELS.has(override) ? override : undefined;
+  }
+
+  const provider = String(providerInfo?.provider || "").toLowerCase();
+  const modelId = String(providerInfo?.model || "");
+  if (provider === "google" && GOOGLE_LEVEL_REASONING_RE.test(modelId)) {
+    const supportsMinimal = MINIMAL_REASONING_MODELS_RE.test(modelId);
+    if (task === "plan") return supportsMinimal ? "minimal" : "low";
+    if (attempt > 1) return "medium";
+    return supportsMinimal ? "minimal" : "low";
+  }
+  if (provider === "openai" && /^(?:gpt-[56]|o[34])/i.test(modelId)) {
+    if (task === "plan") return "low";
+    return attempt > 1 ? "medium" : "low";
+  }
+  return undefined;
+}
+
+function inferDefaultReasoningForModel(model, env = process.env) {
+  const override = String(env?.SPEC_LLM_REASONING || "").trim().toLowerCase();
+  if (override && override !== "auto") {
+    return VALID_REASONING_LEVELS.has(override) ? override : undefined;
+  }
+  const provider = String(model?.provider || "");
+  const modelId = String(model?.modelId || "");
+  if (provider.startsWith("google.") && GOOGLE_LEVEL_REASONING_RE.test(modelId)) {
+    return MINIMAL_REASONING_MODELS_RE.test(modelId) ? "minimal" : "low";
+  }
+  return undefined;
+}
+
 export async function streamModelText({
   model,
   instructions,
   messages,
   prompt,
+  reasoning,
+  providerOptions,
+  timeoutMs = DEFAULT_LLM_TIMEOUT_MS,
+  abortSignal,
   onReasoningDelta,
   onTextDelta,
 }) {
+  const effectiveReasoning = reasoning === undefined ? inferDefaultReasoningForModel(model) : reasoning;
+  const effectiveSignal =
+    abortSignal || (Number.isFinite(timeoutMs) && timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined);
+
+  let effectiveProviderOptions = providerOptions;
+  const isGoogleInteractions = String(model?.provider || "") === "google.generative-ai.interactions";
+  if (isGoogleInteractions && onReasoningDelta && effectiveReasoning && effectiveReasoning !== "none") {
+    const prevGoogle = effectiveProviderOptions?.google || {};
+    if (prevGoogle.thinkingSummaries === undefined) {
+      effectiveProviderOptions = {
+        ...effectiveProviderOptions,
+        google: { ...prevGoogle, thinkingSummaries: "auto" },
+      };
+    }
+  }
+
   const result = streamText({
     model,
     instructions,
     ...(messages ? { messages } : { prompt }),
+    ...(effectiveReasoning ? { reasoning: effectiveReasoning } : {}),
+    ...(effectiveProviderOptions ? { providerOptions: effectiveProviderOptions } : {}),
+    ...(effectiveSignal ? { abortSignal: effectiveSignal } : {}),
   });
 
   let fullText = "";
@@ -232,16 +294,16 @@ export function stripCodeFences(raw) {
 function buildSystemPrompt(spec, transportSchema) {
   const isPureJs = !transportSchema;
   return [
-    "You synthesize self-contained browser JavaScript IIFE shims implementing a requested Web API on window.* or navigator.*.",
+    "You synthesize concise, self-contained browser JavaScript IIFE shims implementing a requested Web API on window.* or navigator.*.",
     "Rules:",
-    "1. Return ONLY raw JavaScript code wrapped in an IIFE (() => { ... })(). No markdown fences, no commentary.",
+    "1. Return ONLY raw JavaScript code wrapped in an IIFE (() => { ... })(). No markdown fences, no commentary, no unnecessary boilerplate.",
     "2. Never invent Node.js imports, fetch calls to host endpoints, or dynamic eval.",
     isPureJs
       ? "3. Pure browser JavaScript primitive: make ZERO calls to window.__specRuntimeCall or window.__specRuntimeSubscribe."
       : "3. Use ONLY window.__specRuntimeCall(transport, method, params) and window.__specRuntimeSubscribe(transport, method, params, onEvent) for host communication.",
     "4. Always mount the interface cleanly at Target mount using Object.defineProperty(targetObj, leafProp, { value: impl, configurable: true, enumerable: true, writable: true }).",
     "5. Honor AbortSignal cleanly so aborting unsubscribes host streams immediately.",
-    "6. Match standard WebIDL validation and TypeError checks strictly.",
+    "6. Match standard WebIDL validation and TypeError checks strictly while keeping the code compact and fast to parse.",
     "",
     `Target mount: ${spec.mount}`,
     isPureJs
@@ -302,10 +364,12 @@ export async function synthesizeAndVerify(spec, { router, llmOptions = {}, env =
 
     let seenReasoning = false;
     let seenText = false;
+    const reasoning = resolveSynthesisReasoning(providerInfo, { attempt, task: "synthesize", env, llmOptions });
     const raw = await streamModelText({
       model,
       instructions,
       messages,
+      reasoning,
       onReasoningDelta: (chunk) => {
         if (!seenReasoning && chunk) {
           seenReasoning = true;

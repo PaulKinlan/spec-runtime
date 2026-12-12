@@ -7,6 +7,7 @@ import {
   stripCodeFences,
 } from "./llm-bridge.js";
 import { mockRuntimeCall, mockRuntimeSubscribe } from "./verifier.js";
+import { createBaseBrowserGlobals, createTrackedTimers, resolveGlobalMount } from "./vm-sandbox.js";
 
 const VALID_LUX_BUCKETS = new Set([5, 30, 180, 650, 2500]);
 const TIMESTAMP_KEY_RE = /^(?:ts|time|timestamp|measuredAt|lastTriggerAt|updatedAt|createdAt)$/i;
@@ -32,25 +33,6 @@ const SENSITIVE_TRANSPORTS = new Set([
   "os-continuity-network",
   "os-security-devices",
 ]);
-
-function resolveMount(sandbox, mountPath) {
-  const parts = String(mountPath || "").split(".");
-  let cur = sandbox.navigator;
-  if (parts[0] === "window" || parts[0] === "self" || parts[0] === "globalThis") {
-    parts.shift();
-    cur = sandbox.window;
-  } else if (parts[0] === "navigator") {
-    parts.shift();
-    cur = sandbox.navigator;
-  } else {
-    cur = sandbox.window;
-  }
-  for (const key of parts) {
-    if (!cur || (typeof cur !== "object" && typeof cur !== "function")) return undefined;
-    cur = cur[key];
-  }
-  return cur;
-}
 
 async function invokeWithTimeout(fn, timeoutMs = 300) {
   let timer = null;
@@ -94,8 +76,6 @@ function createAuditSandbox({
 } = {}) {
   const calls = [];
   const mockState = {};
-  const activeTimeouts = new Set();
-  const activeIntervals = new Set();
   const activeSubIds = new Set();
   let nextSubId = 0;
   let visibilityChecked = false;
@@ -137,34 +117,7 @@ function createAuditSandbox({
           { luxBucket: 650, level: "bright", brightnessStep: 0.8, quantized: true, source: "mock" },
         ];
 
-  const trackedSetTimeout = (fn, ms, ...args) => {
-    const id = setTimeout(() => {
-      activeTimeouts.delete(id);
-      fn(...args);
-    }, ms);
-    activeTimeouts.add(id);
-    return id;
-  };
-  const trackedClearTimeout = (id) => {
-    activeTimeouts.delete(id);
-    clearTimeout(id);
-  };
-  const trackedSetInterval = (fn, ms, ...args) => {
-    const id = setInterval(fn, ms, ...args);
-    activeIntervals.add(id);
-    return id;
-  };
-  const trackedClearInterval = (id) => {
-    activeIntervals.delete(id);
-    clearInterval(id);
-  };
-
-  class MockCustomEvent extends Event {
-    constructor(type, init = {}) {
-      super(type, init);
-      this.detail = init?.detail ?? null;
-    }
-  }
+  const timers = createTrackedTimers();
 
   const docObj = {
     addEventListener(type) {
@@ -202,6 +155,7 @@ function createAuditSandbox({
   });
 
   const sandbox = {
+    ...createBaseBrowserGlobals(timers),
     navigator: {
       userActivation: {
         isActive: Boolean(userActivation),
@@ -212,30 +166,7 @@ function createAuditSandbox({
     location: crossOriginIframe
       ? { origin: "http://third-party.example", protocol: "http:", href: "http://third-party.example/frame" }
       : { origin: "https://app.example", protocol: "https:", href: "https://app.example/" },
-    EventTarget,
-    Event,
-    CustomEvent: MockCustomEvent,
-    AbortController,
-    AbortSignal,
-    DataView,
-    Uint8Array,
-    ArrayBuffer,
-    TextEncoder,
-    TextDecoder,
-    DOMException,
-    Error,
-    TypeError,
-    Math,
-    Date,
-    JSON,
-    Promise,
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
-    setInterval: trackedSetInterval,
-    clearInterval: trackedClearInterval,
-    queueMicrotask,
     console: { log() {}, warn() {}, error() {}, info() {} },
-    performance: { now: () => Date.now() },
     __specInstalledApis: Object.create(null),
     __specCapturedUserActivation: Boolean(userActivation),
     __specRuntimeCall: async (transport, method, params = {}) => {
@@ -254,8 +185,8 @@ function createAuditSandbox({
         thermalSeq,
         lightSeq,
         autoEmitBle: true,
-        setTimeout: trackedSetTimeout,
-        clearTimeout: trackedClearTimeout,
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
         onUnsubscribe: () => {
           activeSubIds.delete(subId);
         },
@@ -292,13 +223,8 @@ function createAuditSandbox({
       permissionsPolicyChecked,
       activeSubscriptions: activeSubIds.size,
     }),
-    mount: (mountPath) => resolveMount(sandbox, mountPath),
-    cleanup: () => {
-      for (const id of activeTimeouts) clearTimeout(id);
-      activeTimeouts.clear();
-      for (const id of activeIntervals) clearInterval(id);
-      activeIntervals.clear();
-    },
+    mount: (mountPath) => resolveGlobalMount(sandbox, mountPath),
+    cleanup: timers.cleanup,
   };
 }
 

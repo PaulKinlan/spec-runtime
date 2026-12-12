@@ -12,6 +12,7 @@ import {
 } from "./llm-bridge.js";
 import { TransportRouter } from "./transports/index.js";
 import { mockRuntimeCall, mockRuntimeSubscribe } from "./verifier.js";
+import { createBaseBrowserGlobals, createTrackedTimers, resolveGlobalMount } from "./vm-sandbox.js";
 
 export const BAKEOFF_PRESETS = Object.freeze([
   {
@@ -170,25 +171,6 @@ export const BAKEOFF_PRESETS = Object.freeze([
     },
   },
 ]);
-
-function resolveMount(sandbox, mountPath) {
-  const parts = String(mountPath || "").split(".");
-  let cur = sandbox.navigator;
-  if (parts[0] === "window" || parts[0] === "self" || parts[0] === "globalThis") {
-    parts.shift();
-    cur = sandbox.window;
-  } else if (parts[0] === "navigator") {
-    parts.shift();
-    cur = sandbox.navigator;
-  } else {
-    cur = sandbox.window;
-  }
-  for (const key of parts) {
-    if (!cur || (typeof cur !== "object" && typeof cur !== "function")) return undefined;
-    cur = cur[key];
-  }
-  return cur;
-}
 
 function makeFallbackSlug(proposal, label) {
   const raw = String(proposal?.slug || proposal?.mount || label || "variant")
@@ -492,8 +474,6 @@ async function synthesizeConsumerCode({ spec, idlContract, resolvedTransports, t
 function createInstrumentedSandbox() {
   const ipcTrace = [];
   const mockState = {};
-  const activeTimeouts = new Set();
-  const activeIntervals = new Set();
   const activeSubIds = new Set();
   let nextSubId = 0;
 
@@ -533,36 +513,10 @@ function createInstrumentedSandbox() {
     { luxBucket: 30, level: "dim", brightnessStep: 0.3, quantized: true, source: "mock" },
   ];
 
-  const trackedSetTimeout = (fn, ms, ...args) => {
-    const id = setTimeout(() => {
-      activeTimeouts.delete(id);
-      fn(...args);
-    }, ms);
-    activeTimeouts.add(id);
-    return id;
-  };
-  const trackedClearTimeout = (id) => {
-    activeTimeouts.delete(id);
-    clearTimeout(id);
-  };
-  const trackedSetInterval = (fn, ms, ...args) => {
-    const id = setInterval(fn, ms, ...args);
-    activeIntervals.add(id);
-    return id;
-  };
-  const trackedClearInterval = (id) => {
-    activeIntervals.delete(id);
-    clearInterval(id);
-  };
-
-  class MockCustomEvent extends Event {
-    constructor(type, init = {}) {
-      super(type, init);
-      this.detail = init?.detail ?? null;
-    }
-  }
+  const timers = createTrackedTimers();
 
   const sandbox = {
+    ...createBaseBrowserGlobals(timers),
     navigator: {
       userActivation: { isActive: true, hasBeenActive: true },
     },
@@ -573,35 +527,12 @@ function createInstrumentedSandbox() {
       removeEventListener() {},
     },
     isSecureContext: true,
-    EventTarget,
-    Event,
-    CustomEvent: MockCustomEvent,
-    AbortController,
-    AbortSignal,
-    DataView,
-    Uint8Array,
-    ArrayBuffer,
-    TextEncoder,
-    TextDecoder,
-    DOMException,
-    Error,
-    TypeError,
-    Math,
-    Date,
-    JSON,
-    Promise,
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
-    setInterval: trackedSetInterval,
-    clearInterval: trackedClearInterval,
-    queueMicrotask,
     console: {
       log() {},
       warn() {},
       error() {},
       info() {},
     },
-    performance: { now: () => Date.now() },
     __specInstalledApis: Object.create(null),
     __specCapturedUserActivation: true,
     __specRuntimeCall: async (transport, method, params = {}) => {
@@ -620,8 +551,8 @@ function createInstrumentedSandbox() {
         lightSeq: lightSnapshots,
         autoEmitBle: true,
         emitSecondSample: true,
-        setTimeout: trackedSetTimeout,
-        clearTimeout: trackedClearTimeout,
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
         onUnsubscribe: () => {
           activeSubIds.delete(subId);
         },
@@ -644,13 +575,8 @@ function createInstrumentedSandbox() {
     sandbox,
     ipcTrace,
     getActiveSubscriptions: () => activeSubIds.size,
-    mount: (mountPath) => resolveMount(sandbox, mountPath),
-    cleanup: () => {
-      for (const id of activeTimeouts) clearTimeout(id);
-      activeTimeouts.clear();
-      for (const id of activeIntervals) clearInterval(id);
-      activeIntervals.clear();
-    },
+    mount: (mountPath) => resolveGlobalMount(sandbox, mountPath),
+    cleanup: timers.cleanup,
   };
 }
 

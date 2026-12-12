@@ -1,4 +1,13 @@
 import { installTelemetryObserver } from "/telemetry-observer.js";
+import {
+  EAGER_SYNTH_PAGES,
+  NAV_GROUPS,
+  PAGE_FLOW_META,
+  normalizePath,
+  resolveRoute,
+} from "/workbench-nav.js";
+
+export { NAV_GROUPS, normalizePath, resolveRoute };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const THEME_STORAGE_KEY = "wb-theme";
@@ -87,139 +96,6 @@ const ICONS = {
   chevron: ["M6 8l4 4 4-4"],
 };
 
-export const NAV_GROUPS = [
-  {
-    heading: "Start Here",
-    collapsible: false,
-    items: [
-      { id: "overview", label: "Overview", href: "/", group: "Start Here" },
-      { id: "about", label: "How It Works", href: "/about.html", badge: "Start", group: "Start Here" },
-      { id: "build", label: "Build", href: "/build.html", badge: "All Modes", group: "Start Here" },
-      { id: "docs", label: "Docs & Help", href: "/docs.html", badge: "Docs", group: "Start Here" },
-    ],
-  },
-  {
-    heading: "Build New APIs",
-    collapsible: true,
-    items: [
-      { id: "idl-studio", label: "WebIDL Studio", href: "/idl-studio.html", badge: "Studio", group: "Build New APIs" },
-      { id: "hf-api-studio", label: "HF Model -> API", href: "/hf-api-studio.html", badge: "HF AI", group: "Build New APIs" },
-      { id: "window-api", label: "Live App IDE", href: "/window-api.html", badge: "IDE", group: "Build New APIs" },
-      { id: "spec-labs", label: "Spec Labs", href: "/spec-labs.html", badge: "Labs", group: "Build New APIs" },
-      { id: "primitive-lab", label: "Primitives & Canvas Lab", href: "/primitive-lab.html", badge: "CSS + JS", group: "Build New APIs" },
-      { id: "compare", label: "Compare Formats", href: "/compare-formats.html", group: "Build New APIs" },
-    ],
-  },
-  {
-    heading: "Reference Capabilities",
-    collapsible: true,
-    items: [
-      {
-        id: "os-capabilities",
-        label: "OS Capabilities",
-        href: "/os-capabilities.html",
-        badge: "14 OS",
-        group: "Reference Capabilities",
-      },
-      {
-        id: "transports",
-        label: "All Transports",
-        href: "/transports.html",
-        badge: "18+",
-        group: "Reference Capabilities",
-      },
-      {
-        id: "heart-rate",
-        label: "Heart Rate (BLE)",
-        href: "/heart-rate.html",
-        group: "Reference Capabilities",
-        variants: [
-          { label: "WebIDL", href: "/heart-rate.html" },
-          { label: "Prose", href: "/heart-rate-prose.html" },
-          { label: "Zero-Spec Proxy", href: "/heart-rate-proxy.html" },
-        ],
-      },
-      {
-        id: "haptics",
-        label: "Haptics (Taptic)",
-        href: "/haptics.html",
-        group: "Reference Capabilities",
-        variants: [
-          { label: "WebIDL", href: "/haptics.html" },
-          { label: "Zero-Spec Proxy", href: "/haptics-proxy.html" },
-        ],
-      },
-      {
-        id: "thermal",
-        label: "Thermal & Battery",
-        href: "/thermal.html",
-        group: "Reference Capabilities",
-        variants: [
-          { label: "WebIDL", href: "/thermal.html" },
-          { label: "Zero-Spec Proxy", href: "/thermal-proxy.html" },
-        ],
-      },
-      {
-        id: "ambient-light",
-        label: "Ambient Light",
-        href: "/ambient-light.html",
-        group: "Reference Capabilities",
-        variants: [
-          { label: "SRI Spec", href: "/ambient-light.html" },
-          { label: "Zero-Spec Proxy", href: "/ambient-light-proxy.html" },
-        ],
-      },
-      {
-        id: "compute-pressure",
-        label: "Compute Pressure",
-        href: "/compute-pressure.html",
-        badge: "Lazy Proxy",
-        group: "Reference Capabilities",
-      },
-    ],
-  },
-  {
-    heading: "Real-World Apps",
-    collapsible: true,
-    items: [
-      { id: "app-workout", label: "Workout Coach", href: "/app-workout.html", badge: "BLE+Haptics", group: "Real-World Apps" },
-      { id: "app-reader", label: "Focus Reader", href: "/app-reader.html", badge: "Light+DND", group: "Real-World Apps" },
-      { id: "app-ai-studio", label: "Local AI Studio", href: "/app-ai-studio.html", badge: "Metal+Vision", group: "Real-World Apps" },
-      { id: "app-desk-control", label: "Desk Hub", href: "/app-desk-control.html", badge: "Shell+Bio", group: "Real-World Apps" },
-    ],
-  },
-];
-
-const PAGE_FLOW_META = {
-  "/": { declaration: "Workbench Front Door", loadTiming: "Instant static", transports: "18 built-in + runtime" },
-  "/about.html": { declaration: "Architecture Guide", loadTiming: "Instant static", transports: "Two-half security model" },
-  "/build.html": { declaration: "All-Modes Capability Builder", loadTiming: "WebIDL + Prose + SRI + Lazy + Proxy", transports: "Pure JS / Built-in / host-*" },
-  "/docs.html": { declaration: "Documentation Reference", loadTiming: "Instant static", transports: "Full system guide" },
-  "/transports.html": { declaration: "Host Transport Directory", loadTiming: "Reads /api/transports + /api/permissions", transports: "18 built-in + host-*" },
-  "/idl-studio.html": { declaration: "Interactive WebIDL", loadTiming: "On-demand 2-half synth", transports: "pure-js / 18 built-in / host-*" },
-  "/hf-api-studio.html": { declaration: "HF Model -> WebIDL", loadTiming: "Simulated or Transformers.js", transports: "pure-js (WebGPU / WASM)" },
-  "/spec-labs.html": { declaration: "Spec Verification Labs", loadTiming: "Server & VM APIs", transports: "Middleware + VM + DevRel" },
-  "/primitive-lab.html": { declaration: "CSS / Canvas / Pure-JS", loadTiming: "Instant static + Blob import", transports: "None (pure browser)" },
-  "/compare-formats.html": { declaration: "Artifact Provenance", loadTiming: "Reads /api/provenance", transports: "All cached artifacts" },
-  "/loading.html": { declaration: "CDP Document Intercept", loadTiming: "Streaming pre-load", transports: "Pending target" },
-  "/heart-rate.html": { declaration: "Inline WebIDL", loadTiming: "Eager (CDP Document)", transports: "ble-gatt" },
-  "/heart-rate-prose.html": { declaration: "Inline Prose", loadTiming: "Eager (CDP Document)", transports: "ble-gatt" },
-  "/heart-rate-proxy.html": { declaration: "Zero-Spec Proxy", loadTiming: "Lazy on first call", transports: "ble-gatt (planned)" },
-  "/haptics.html": { declaration: "Inline WebIDL", loadTiming: "Eager (CDP Document)", transports: "macos-haptics" },
-  "/haptics-proxy.html": { declaration: "Zero-Spec Proxy", loadTiming: "Lazy on first call", transports: "macos-haptics (planned)" },
-  "/thermal.html": { declaration: "Inline WebIDL", loadTiming: "Eager (CDP Document)", transports: "macos-thermal" },
-  "/thermal-proxy.html": { declaration: "Zero-Spec Proxy", loadTiming: "Lazy on first call", transports: "macos-thermal (planned)" },
-  "/ambient-light.html": { declaration: "External SRI Link", loadTiming: "Eager (SHA-384)", transports: "macos-ambient-light" },
-  "/ambient-light-proxy.html": { declaration: "Zero-Spec Proxy", loadTiming: "Lazy on first call", transports: "macos-ambient-light (planned)" },
-  "/compute-pressure.html": { declaration: "External <link rel=spec>", loadTiming: "Lazy Proxy trap", transports: "macos-thermal" },
-  "/window-api.html": { declaration: "Split-Pane Live App IDE", loadTiming: "Dynamic Proxy + AI Demo Builder", transports: "All registered + host-*" },
-  "/os-capabilities.html": { declaration: "Direct RPC + Proxy + Builder", loadTiming: "Instant / Runtime Host Synth", transports: "14 OS (#5-#18) + host-*" },
-  "/app-workout.html": { declaration: "Multi-Spec App", loadTiming: "Eager + Lazy Proxy", transports: "ble-gatt + haptics + thermal + audio" },
-  "/app-reader.html": { declaration: "Multi-Spec SRI App", loadTiming: "Eager SRI + Proxy", transports: "ambient-light + presence + display + continuity" },
-  "/app-ai-studio.html": { declaration: "Zero-Spec App", loadTiming: "Dynamic on invoke", transports: "accelerator + local-ai-vision + file-workspace + thermal" },
-  "/app-desk-control.html": { declaration: "Zero-Spec App", loadTiming: "Dynamic on invoke", transports: "desktop-shell + biometrics + security-devices + mdns + app-intents" },
-};
-
 const STAGE_TO_STEP = {
   parse: 0,
   "cache-check": 1,
@@ -245,16 +121,6 @@ const STEP_LABELS = [
 
 const MICRO_STEP_LABELS = ["1.Parse", "2.Plan", "3.Stream", "4.Verify", "5.Mount"];
 
-const EAGER_SYNTH_PAGES = new Set([
-  "/heart-rate.html",
-  "/heart-rate-prose.html",
-  "/haptics.html",
-  "/thermal.html",
-  "/ambient-light.html",
-  "/app-workout.html",
-  "/app-reader.html",
-]);
-
 function fmtElapsed(ms) {
   return `${(Math.max(0, Number(ms) || 0) / 1000).toFixed(1)}s`;
 }
@@ -265,49 +131,6 @@ function fmtTime(ts) {
   } catch {
     return "--:--:--";
   }
-}
-
-export function normalizePath(rawPath) {
-  if (!rawPath) return "/";
-  const clean = String(rawPath).split("?")[0].split("#")[0].trim();
-  if (!clean || clean === "/" || clean === "/index.html" || clean === "index.html") return "/";
-  return clean.startsWith("/") ? clean : `/${clean}`;
-}
-
-export function resolveRoute(rawPath) {
-  const path = normalizePath(rawPath);
-  for (const grp of NAV_GROUPS) {
-    for (const item of grp.items) {
-      if (item.variants) {
-        const matchedVariant = item.variants.find((v) => normalizePath(v.href) === path);
-        if (matchedVariant) {
-          return {
-            path,
-            group: grp.heading,
-            title: item.label,
-            item,
-            variant: matchedVariant,
-          };
-        }
-      }
-      if (normalizePath(item.href) === path) {
-        return {
-          path,
-          group: grp.heading,
-          title: item.label,
-          item,
-          variant: item.variants ? item.variants[0] : null,
-        };
-      }
-    }
-  }
-  return {
-    path,
-    group: "Workbench",
-    title: path === "/loading.html" ? "Runtime Synthesis" : path.replace(/^\//, ""),
-    item: null,
-    variant: null,
-  };
 }
 
 function readStoredTheme() {
@@ -1046,6 +869,59 @@ export function mountWorkbench(options = {}) {
   );
 
   const modelStatusBadge = el("span", { className: "badge" }, "Loading...");
+  const SPEED_PRESETS = {
+    google: {
+      fast: { model: "gemini-3.5-flash-lite", googleApi: "generateContent", reasoning: "minimal" },
+      balanced: { model: "gemini-4-hydrogen", googleApi: "interactions", reasoning: "auto" },
+      deep: { model: "gemini-4-carbon", googleApi: "interactions", reasoning: "high" },
+    },
+    anthropic: {
+      fast: { model: "claude-haiku-5-5", reasoning: "low" },
+      balanced: { model: "claude-sonnet-5-5", reasoning: "auto" },
+      deep: { model: "claude-opus-5-5", reasoning: "high" },
+    },
+    openai: {
+      fast: { model: "gpt-6-luna", reasoning: "low" },
+      balanced: { model: "gpt-6.1-sol", reasoning: "auto" },
+      deep: { model: "gpt-6-astra", reasoning: "high" },
+    },
+    groq: {
+      fast: { model: "openai/gpt-oss-20b", reasoning: "low" },
+      balanced: { model: "openai/gpt-oss-120b", reasoning: "auto" },
+      deep: { model: "openai/gpt-oss-120b", reasoning: "high" },
+    },
+    ollama: {
+      fast: { model: "qwen2.5-coder:14b", reasoning: "low" },
+      balanced: { model: "qwen3-coder:latest", reasoning: "auto" },
+      deep: { model: "deepseek-r1:14b", reasoning: "high" },
+    },
+  };
+  const presetMeta = [
+    { key: "fast", label: "Fast", hint: "Lowest latency & minimal reasoning" },
+    { key: "balanced", label: "Balanced", hint: "Adaptive low reasoning, escalates on retry" },
+    { key: "deep", label: "Deep", hint: "Frontier model with high reasoning effort" },
+  ];
+  const speedPresetButtons = new Map();
+  const speedPresetGroup = el(
+    "div",
+    { className: "wb-speed-presets", role: "group", "aria-label": "Synthesis speed presets" },
+    ...presetMeta.map((p) => {
+      const btn = el(
+        "button",
+        {
+          type: "button",
+          className: "wb-preset-btn",
+          "data-speed-preset": p.key,
+          "aria-pressed": "false",
+          title: p.hint,
+        },
+        p.label,
+      );
+      speedPresetButtons.set(p.key, btn);
+      return btn;
+    }),
+  );
+  const speedPresetField = el("div", { className: "wb-field", hidden: true }, "Speed Preset", speedPresetGroup);
   const providerSel = el("select", { title: "LLM Provider" });
   const modelSel = el("select", { title: "Model ID" });
   const customInput = el("input", {
@@ -1073,6 +949,45 @@ export function mountWorkbench(options = {}) {
     }),
   );
   const googleApiField = el("label", { className: "wb-field", hidden: true }, "Google API", googleApiSel);
+  const reasoningSel = el(
+    "select",
+    { title: "Synthesis reasoning effort" },
+    ...(SUPPORTS_BASE_SELECT ? [makeSelectTrigger()] : []),
+    makeRichSelectOption({
+      value: "auto",
+      title: "Auto (Adaptive)",
+      badge: "Default",
+      badgeKind: "ok",
+      desc: "Minimal/low on attempt 1, escalates to medium on retry",
+    }),
+    makeRichSelectOption({
+      value: "minimal",
+      title: "Minimal",
+      badge: "Fastest",
+      desc: "Lowest thinking budget for Flash / Flash-Lite models",
+    }),
+    makeRichSelectOption({
+      value: "low",
+      title: "Low",
+      desc: "Fast single-pass synthesis with concise planning",
+    }),
+    makeRichSelectOption({
+      value: "medium",
+      title: "Medium",
+      desc: "Extra planning for complex multi-method specs",
+    }),
+    makeRichSelectOption({
+      value: "high",
+      title: "High",
+      desc: "Deep reasoning for complex WebIDL / host contracts",
+    }),
+    makeRichSelectOption({
+      value: "none",
+      title: "None",
+      desc: "Disable explicit reasoning effort where supported",
+    }),
+  );
+  const reasoningField = el("label", { className: "wb-field", hidden: true }, "Reasoning Effort", reasoningSel);
   const cacheChk = el("input", { type: "checkbox", checked: true });
   const cacheLabel = el("label", { className: "wb-check-row" }, cacheChk, "Use disk artifact cache");
   const btnApply = el("button", { type: "button" }, "Apply");
@@ -1089,9 +1004,11 @@ export function mountWorkbench(options = {}) {
       ...(SUPPORTS_POPOVER ? { popover: "auto" } : { hidden: true }),
     },
     el("div", { className: "wb-popover-head" }, el("strong", {}, "Synthesis Model"), modelStatusBadge),
+    speedPresetField,
     el("label", { className: "wb-field" }, "Provider", providerSel),
     el("label", { className: "wb-field" }, "Model", modelSel, customInput),
     googleApiField,
+    reasoningField,
     cacheLabel,
     el("div", { className: "wb-popover-actions" }, btnApply, btnReload),
   );
@@ -2376,6 +2293,46 @@ export function mountWorkbench(options = {}) {
 
   let configData = null;
 
+  function syncSpeedPresetState() {
+    const provider = providerSel.value;
+    const providerPresets = SPEED_PRESETS[provider];
+    speedPresetField.hidden = !providerPresets;
+    reasoningField.hidden = provider === "mock";
+    if (!providerPresets) return;
+
+    const activeModel = modelSel.value === "__custom__" ? customInput.value.trim() : modelSel.value;
+    const activeReasoning = reasoningSel.value || "auto";
+    const activeGoogleApi = googleApiSel.value || "interactions";
+
+    for (const [key, btn] of speedPresetButtons.entries()) {
+      const preset = providerPresets[key];
+      const matches = Boolean(
+        preset &&
+          preset.model === activeModel &&
+          preset.reasoning === activeReasoning &&
+          (!preset.googleApi || preset.googleApi === activeGoogleApi),
+      );
+      btn.classList.toggle("is-active", matches);
+      btn.setAttribute("aria-pressed", String(matches));
+    }
+  }
+
+  for (const [key, btn] of speedPresetButtons.entries()) {
+    btn.addEventListener("click", () => {
+      const provider = providerSel.value;
+      const preset = SPEED_PRESETS[provider]?.[key];
+      if (!preset) return;
+      populateModels(provider, preset.model);
+      if (provider === "google" && preset.googleApi) {
+        googleApiSel.value = preset.googleApi;
+      }
+      if (preset.reasoning) {
+        reasoningSel.value = preset.reasoning;
+      }
+      syncSpeedPresetState();
+    });
+  }
+
   function populateModels(provider, selectedModel) {
     const entry = configData?.catalog?.[provider];
     const models = entry?.models || [];
@@ -2410,16 +2367,19 @@ export function mountWorkbench(options = {}) {
       customInput.hidden = true;
     }
     googleApiField.hidden = provider !== "google";
+    syncSpeedPresetState();
   }
 
-  function updateModelBadge(resolved, useCache) {
+  function updateModelBadge(resolved, useCache, reasoning = "auto") {
     const apiSuffix = resolved.googleApi ? ` (${resolved.googleApi})` : "";
+    const rVal = String(reasoning || "auto").toLowerCase();
+    const reasoningSuffix = resolved.provider !== "mock" && rVal && rVal !== "auto" ? ` · ${rVal}` : "";
     const cacheSuffix = useCache ? "" : " · no-cache";
-    modelStatusBadge.textContent = `${resolved.provider}/${resolved.model}${apiSuffix}`;
+    modelStatusBadge.textContent = `${resolved.provider}/${resolved.model}${apiSuffix}${reasoningSuffix}`;
     modelStatusBadge.title = modelStatusBadge.textContent;
     modelStatusBadge.className = resolved.provider === "mock" ? "badge warn" : "badge ok";
     modelTriggerText.textContent = `${resolved.provider}/${resolved.model}`;
-    modelTriggerBtn.title = `Active synthesis model: ${resolved.provider}/${resolved.model}${apiSuffix}${cacheSuffix}`;
+    modelTriggerBtn.title = `Active synthesis model: ${resolved.provider}/${resolved.model}${apiSuffix}${reasoningSuffix}${cacheSuffix}`;
     modelDot.className = `wb-dot ${resolved.provider === "mock" ? "warn" : "ok"}`;
   }
 
@@ -2452,10 +2412,11 @@ export function mountWorkbench(options = {}) {
       );
 
       providerSel.value = resolved.provider || "mock";
-      populateModels(providerSel.value, resolved.model);
       googleApiSel.value = resolved.googleApi || "interactions";
+      reasoningSel.value = current.reasoning || "auto";
+      populateModels(providerSel.value, resolved.model);
       cacheChk.checked = current.useCache !== false;
-      updateModelBadge(resolved, cacheChk.checked);
+      updateModelBadge(resolved, cacheChk.checked, reasoningSel.value);
     } catch {
       modelStatusBadge.textContent = "Server offline";
       modelStatusBadge.className = "badge";
@@ -2475,15 +2436,22 @@ export function mountWorkbench(options = {}) {
   modelSel.addEventListener("change", () => {
     customInput.hidden = modelSel.value !== "__custom__";
     if (!customInput.hidden) customInput.focus();
+    syncSpeedPresetState();
   });
+
+  customInput.addEventListener("input", syncSpeedPresetState);
+  googleApiSel.addEventListener("change", syncSpeedPresetState);
+  reasoningSel.addEventListener("change", syncSpeedPresetState);
 
   async function applyModelConfig({ reload = false } = {}) {
     const provider = providerSel.value;
     const model = modelSel.value === "__custom__" ? customInput.value.trim() : modelSel.value;
+    const reasoning = provider === "mock" ? undefined : reasoningSel.value || "auto";
     const payload = {
       provider,
       model: model || undefined,
       googleApi: provider === "google" ? googleApiSel.value : undefined,
+      reasoning,
       useCache: cacheChk.checked,
     };
     try {
@@ -2502,7 +2470,8 @@ export function mountWorkbench(options = {}) {
       if (window.api && typeof window.api.__reset === "function") {
         window.api.__reset();
       }
-      updateModelBadge(out.resolved, payload.useCache);
+      updateModelBadge(out.resolved, payload.useCache, out.current?.reasoning || reasoning || "auto");
+      syncSpeedPresetState();
       if (reload) {
         location.reload();
       } else {
@@ -2712,10 +2681,55 @@ export function mountWorkbench(options = {}) {
     syncTimer();
   }
 
-  function maybeAutoOpenStream() {
-    if (!isLoadingPage) {
-      openInspector("stream");
+  let pendingStreamRaf = 0;
+  function scheduleStreamRender() {
+    if (pendingStreamRaf) return;
+    if (typeof requestAnimationFrame === "function") {
+      pendingStreamRaf = requestAnimationFrame(() => {
+        pendingStreamRaf = 0;
+        renderAllStreamViews();
+      });
+    } else {
+      renderAllStreamViews();
     }
+  }
+
+  function isOutgoingEagerJob(job) {
+    if (!job || job.kind !== "eager-spec" || !job.url) return false;
+    try {
+      const u = new URL(job.url, location.origin);
+      return u.origin === location.origin && normalizePath(u.pathname) !== normalizePath(location.pathname);
+    } catch {
+      return false;
+    }
+  }
+
+  function isExternalOriginJob(job) {
+    if (!job?.url) return false;
+    try {
+      return new URL(job.url, location.origin).origin !== location.origin;
+    } catch {
+      return false;
+    }
+  }
+
+  const autoOpenedJobs = new Set();
+  function maybeAutoOpenStream(jobId = null, { onStart = false } = {}) {
+    if (isLoadingPage) return;
+    const job = jobId ? streamState.jobsById.get(jobId) : null;
+    if (isOutgoingEagerJob(job)) return;
+    if (onStart && !isExternalOriginJob(job) && !navigator.userActivation?.isActive) {
+      return;
+    }
+    if (jobId) {
+      if (autoOpenedJobs.has(jobId)) return;
+      autoOpenedJobs.add(jobId);
+      if (autoOpenedJobs.size > 50) {
+        const oldest = autoOpenedJobs.values().next().value;
+        if (oldest) autoOpenedJobs.delete(oldest);
+      }
+    }
+    openInspector("stream");
   }
 
   function mountExternalHud(containerSelector, onConnectedCb) {
@@ -2768,8 +2782,13 @@ export function mountWorkbench(options = {}) {
           diagSnapshot.summary = snap.diagnosticsSummary;
           updateDiagBadge(snap.diagnosticsSummary);
         }
-        if (Array.isArray(snap.recentTransportEvents)) {
-          streamState.rpcEvents = [...snap.recentTransportEvents].reverse().slice(0, 40);
+        const rawTransportEvents = Array.isArray(snap.transportEvents)
+          ? snap.transportEvents
+          : Array.isArray(snap.recentTransportEvents)
+            ? snap.recentTransportEvents
+            : null;
+        if (rawTransportEvents) {
+          streamState.rpcEvents = [...rawTransportEvents].reverse().slice(0, 40);
         }
         const ordered = [...(snap.recentJobs || [])].reverse();
         for (const j of ordered) streamState.upsertJob(j);
@@ -2780,16 +2799,17 @@ export function mountWorkbench(options = {}) {
     es.addEventListener("activity", (ev) => {
       try {
         const evt = JSON.parse(ev.data);
+        let highFrequencyDelta = false;
         if (evt.type === "job:start" && evt.job) {
           streamState.upsertJob(evt.job);
           streamState.selectedJobId = evt.job.jobId;
-          if (evt.job.kind !== "lazy-proxy-shell") maybeAutoOpenStream();
+          if (evt.job.kind !== "lazy-proxy-shell") maybeAutoOpenStream(evt.job.jobId, { onStart: true });
         } else if (evt.type === "job:stage") {
           const j = streamState.jobsById.get(evt.jobId);
           if (j) {
             j.stage = evt.stage;
             j.message = evt.message;
-            if (evt.stage === "llm-connect" || evt.stage === "streaming") maybeAutoOpenStream();
+            if (evt.stage === "llm-connect" || evt.stage === "streaming") maybeAutoOpenStream(evt.jobId);
           }
         } else if (evt.type === "job:attempt") {
           const j = streamState.jobsById.get(evt.jobId);
@@ -2803,17 +2823,19 @@ export function mountWorkbench(options = {}) {
           const j = streamState.jobsById.get(evt.jobId);
           if (j) j.plan = evt.plan;
         } else if (evt.type === "job:reasoning-delta") {
+          highFrequencyDelta = true;
           const j = streamState.jobsById.get(evt.jobId);
           if (j) {
             j.reasoningChars = evt.totalChars;
             j.reasoningTail = evt.tail || `${j.reasoningTail || ""}${evt.delta}`.slice(-1500);
           }
         } else if (evt.type === "job:code-delta") {
+          highFrequencyDelta = true;
           const j = streamState.jobsById.get(evt.jobId);
           if (j) {
             j.codeChars = evt.totalChars;
             j.code = `${j.code || ""}${evt.delta}`.slice(0, 65536);
-            maybeAutoOpenStream();
+            maybeAutoOpenStream(evt.jobId);
           }
         } else if (evt.type === "job:verify") {
           const j = streamState.jobsById.get(evt.jobId);
@@ -2855,7 +2877,11 @@ export function mountWorkbench(options = {}) {
             refreshDiagnostics();
           }
         }
-        renderAllStreamViews();
+        if (highFrequencyDelta) {
+          scheduleStreamRender();
+        } else {
+          renderAllStreamViews();
+        }
       } catch {}
     });
     es.addEventListener("error", () => {
@@ -2866,6 +2892,10 @@ export function mountWorkbench(options = {}) {
       () => {
         es?.close();
         if (timerHandle) clearInterval(timerHandle);
+        if (pendingStreamRaf && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(pendingStreamRaf);
+          pendingStreamRaf = 0;
+        }
       },
       { once: true },
     );

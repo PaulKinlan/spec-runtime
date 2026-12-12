@@ -106,46 +106,67 @@ export function createOsAcceleratorTransport({
   const hasCustomExec = typeof execImpl === "function";
   const runExec = hasCustomExec ? execImpl : execFileAsync;
   const resolvedBinPath = helperBinPath || DEFAULT_HELPER_BIN;
+  let cachedNativeBudget = null;
+  let inFlightBudget = null;
 
   async function readBudget() {
     if (platform === "darwin") {
-      const canRunHelper = hasCustomExec
-        ? typeof existsSyncImpl === "function"
-          ? existsSyncImpl(resolvedBinPath)
-          : true
-        : (existsSyncImpl || fs.existsSync)(resolvedBinPath);
-
-      if (canRunHelper) {
-        try {
-          const { stdout } = await runExec(resolvedBinPath, [], { timeout: 2000 });
-          const parsed = parseAcceleratorHelperJson(stdout);
-          if (parsed.ok) {
-            const budgetBytes =
-              parsed.recommendedWorkingSetBytes > 0
-                ? parsed.recommendedWorkingSetBytes
-                : parsed.physicalMemoryBytes > 0
-                  ? parsed.physicalMemoryBytes
-                  : totalmemImpl();
-            return buildQuantizedBudget({
-              bytes: budgetBytes,
-              backend: parsed.hasMetal ? "apple-metal" : "cpu-only",
-              unifiedMemory: parsed.unifiedMemory,
-              platform,
-              source: "macos-accelerator-helper",
-            });
-          }
-        } catch {
-          // Fall through cleanly to os.totalmem() fallback.
-        }
+      if (!hasCustomExec && cachedNativeBudget) {
+        return { ...cachedNativeBudget, measuredAt: Date.now() };
+      }
+      if (!hasCustomExec && inFlightBudget) {
+        return inFlightBudget;
       }
 
-      return buildQuantizedBudget({
-        bytes: totalmemImpl(),
-        backend: "apple-metal",
-        unifiedMemory: arch === "arm64",
-        platform,
-        source: "darwin-os-totalmem-fallback",
-      });
+      const work = (async () => {
+        const canRunHelper = hasCustomExec
+          ? typeof existsSyncImpl === "function"
+            ? existsSyncImpl(resolvedBinPath)
+            : true
+          : (existsSyncImpl || fs.existsSync)(resolvedBinPath);
+
+        if (canRunHelper) {
+          try {
+            const { stdout } = await runExec(resolvedBinPath, [], { timeout: 2000 });
+            const parsed = parseAcceleratorHelperJson(stdout);
+            if (parsed.ok) {
+              const budgetBytes =
+                parsed.recommendedWorkingSetBytes > 0
+                  ? parsed.recommendedWorkingSetBytes
+                  : parsed.physicalMemoryBytes > 0
+                    ? parsed.physicalMemoryBytes
+                    : totalmemImpl();
+              const res = buildQuantizedBudget({
+                bytes: budgetBytes,
+                backend: parsed.hasMetal ? "apple-metal" : "cpu-only",
+                unifiedMemory: parsed.unifiedMemory,
+                platform,
+                source: "macos-accelerator-helper",
+              });
+              if (!hasCustomExec) cachedNativeBudget = res;
+              return res;
+            }
+          } catch {
+            // Fall through cleanly to os.totalmem() fallback.
+          }
+        }
+
+        return buildQuantizedBudget({
+          bytes: totalmemImpl(),
+          backend: "apple-metal",
+          unifiedMemory: arch === "arm64",
+          platform,
+          source: "darwin-os-totalmem-fallback",
+        });
+      })();
+
+      if (!hasCustomExec) {
+        inFlightBudget = work.finally(() => {
+          inFlightBudget = null;
+        });
+        return inFlightBudget;
+      }
+      return work;
     }
 
     if (platform === "linux") {

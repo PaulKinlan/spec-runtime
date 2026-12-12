@@ -6,6 +6,7 @@ import { DEFAULT_ARTIFACTS_DIR, getCachedArtifact, putCachedArtifact } from "./c
 import {
   createModelInstance,
   resolveProvider,
+  resolveSynthesisReasoning,
   streamModelText,
   stripCodeFences,
   synthesizePureSoftwareMock,
@@ -553,21 +554,51 @@ function savedSpecPath(slug, dir = DEFAULT_SAVED_IDL_DIR) {
   return filePath;
 }
 
+const savedIdlDirCache = new Map(); // resolvedDir -> { dirMtimeMs, sig, specs }
+
+function invalidateSavedIdlDirCache(dir) {
+  savedIdlDirCache.delete(path.resolve(dir));
+}
+
 export function listSavedIdlSpecs(dir = DEFAULT_SAVED_IDL_DIR) {
-  if (!fs.existsSync(dir)) return [];
-  const out = [];
-  for (const name of fs.readdirSync(dir)) {
-    if (!name.endsWith(".json")) continue;
+  const resolvedDir = path.resolve(dir);
+  let dirStat;
+  try {
+    dirStat = fs.statSync(resolvedDir);
+  } catch {
+    savedIdlDirCache.delete(resolvedDir);
+    return [];
+  }
+  const names = fs.readdirSync(resolvedDir).filter((n) => n.endsWith(".json")).sort();
+  if (!names.length) {
+    savedIdlDirCache.set(resolvedDir, { dirMtimeMs: dirStat.mtimeMs, sig: "", specs: [] });
+    return [];
+  }
+  const statPairs = [];
+  for (const name of names) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+      const st = fs.statSync(path.join(resolvedDir, name));
+      statPairs.push(`${name}:${st.mtimeMs}:${st.size}`);
+    } catch {}
+  }
+  const sig = statPairs.join("|");
+  const cached = savedIdlDirCache.get(resolvedDir);
+  if (cached && cached.dirMtimeMs === dirStat.mtimeMs && cached.sig === sig) {
+    return cached.specs.map((s) => ({ ...s }));
+  }
+
+  const out = [];
+  for (const name of names) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(path.join(resolvedDir, name), "utf8"));
       if (parsed && typeof parsed === "object" && typeof parsed.slug === "string") {
         out.push(parsed);
       }
     } catch {}
   }
-  return out.sort(
-    (a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0),
-  );
+  out.sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+  savedIdlDirCache.set(resolvedDir, { dirMtimeMs: dirStat.mtimeMs, sig, specs: out });
+  return out.map((s) => ({ ...s }));
 }
 
 export function getSavedIdlSpec(slug, dir = DEFAULT_SAVED_IDL_DIR) {
@@ -625,6 +656,7 @@ export function saveIdlSpec(record, dir = DEFAULT_SAVED_IDL_DIR) {
 
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(filePath, JSON.stringify(merged, null, 2), "utf8");
+  invalidateSavedIdlDirCache(dir);
   return merged;
 }
 
@@ -632,6 +664,7 @@ export function deleteSavedIdlSpec(slug, dir = DEFAULT_SAVED_IDL_DIR) {
   const filePath = savedSpecPath(slug, dir);
   if (!fs.existsSync(filePath)) return false;
   fs.unlinkSync(filePath);
+  invalidateSavedIdlDirCache(dir);
   return true;
 }
 
@@ -2432,10 +2465,12 @@ export async function synthesizeCustomIdl(
 
         let seenReasoning = false;
         let seenText = false;
+        const reasoning = resolveSynthesisReasoning(providerInfo, { attempt, task: "synthesize", env, llmOptions });
         const raw = await streamModelText({
           model,
           instructions,
           messages,
+          reasoning,
           onReasoningDelta: (chunk) => {
             if (!seenReasoning && chunk) {
               seenReasoning = true;

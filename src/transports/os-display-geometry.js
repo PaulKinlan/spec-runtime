@@ -231,6 +231,10 @@ export function createOsDisplayGeometryTransport({
 
   let activeMockState = mockState ? { ...mockState } : null;
   const changeListeners = new Set();
+  const cacheTtlMs = 1500;
+  let cachedNativeSnapshot = null;
+  let cachedNativeAt = 0;
+  let inFlightRead = null;
 
   function resolveHelperBinary() {
     for (const candidate of candidateBins) {
@@ -273,37 +277,60 @@ export function createOsDisplayGeometryTransport({
     }
 
     if (platform === "darwin") {
-      const binPath = resolveHelperBinary();
-      if (binPath) {
-        try {
-          const res = await runExec(binPath, [], {
-            timeout: effectiveTimeoutMs,
-            maxBuffer: 1024 * 1024,
-          });
-          const stdout = typeof res === "string" ? res : res?.stdout ?? "";
-          const parsed = parseDisplayHelperJson(stdout);
-          if (parsed.ok) {
-            return buildTopologySnapshot({
-              available: parsed.available,
-              platform: parsed.platform,
-              source: "macos-display-helper",
-              screens: parsed.screens,
-              reason: parsed.reason,
-              measuredAt: nowFn(),
-            });
-          }
-        } catch {
-          // Fall through cleanly to deterministic fallback topology.
-        }
+      const now = nowFn();
+      if (!hasCustomExec && cachedNativeSnapshot && now - cachedNativeAt < cacheTtlMs) {
+        return { ...cachedNativeSnapshot, measuredAt: now };
+      }
+      if (!hasCustomExec && inFlightRead) {
+        return inFlightRead;
       }
 
-      return buildTopologySnapshot({
-        available: true,
-        platform: "darwin",
-        source: "darwin-fallback",
-        screens: DEFAULT_FALLBACK_SCREENS,
-        measuredAt: nowFn(),
-      });
+      const work = (async () => {
+        const binPath = resolveHelperBinary();
+        if (binPath) {
+          try {
+            const res = await runExec(binPath, [], {
+              timeout: effectiveTimeoutMs,
+              maxBuffer: 1024 * 1024,
+            });
+            const stdout = typeof res === "string" ? res : res?.stdout ?? "";
+            const parsed = parseDisplayHelperJson(stdout);
+            if (parsed.ok) {
+              const snap = buildTopologySnapshot({
+                available: parsed.available,
+                platform: parsed.platform,
+                source: "macos-display-helper",
+                screens: parsed.screens,
+                reason: parsed.reason,
+                measuredAt: nowFn(),
+              });
+              if (!hasCustomExec) {
+                cachedNativeSnapshot = snap;
+                cachedNativeAt = nowFn();
+              }
+              return snap;
+            }
+          } catch {
+            // Fall through cleanly to deterministic fallback topology.
+          }
+        }
+
+        return buildTopologySnapshot({
+          available: true,
+          platform: "darwin",
+          source: "darwin-fallback",
+          screens: DEFAULT_FALLBACK_SCREENS,
+          measuredAt: nowFn(),
+        });
+      })();
+
+      if (!hasCustomExec) {
+        inFlightRead = work.finally(() => {
+          inFlightRead = null;
+        });
+        return inFlightRead;
+      }
+      return work;
     }
 
     return buildTopologySnapshot({
@@ -316,6 +343,8 @@ export function createOsDisplayGeometryTransport({
   }
 
   function setMockState(nextState) {
+    cachedNativeSnapshot = null;
+    cachedNativeAt = 0;
     if (nextState === null || nextState === undefined) {
       activeMockState = null;
       const cleared = buildTopologySnapshot({

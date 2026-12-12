@@ -12,6 +12,7 @@ import {
   stripCodeFences,
 } from "./llm-bridge.js";
 import { mockRuntimeCall, mockRuntimeSubscribe } from "./verifier.js";
+import { createBaseBrowserGlobals, createTrackedTimers } from "./vm-sandbox.js";
 
 const VALID_CASE_CATEGORIES = new Set([
   "surface",
@@ -1204,72 +1205,17 @@ function createWptAssertions() {
 
 function createWptSandbox() {
   const calls = [];
-  const activeTimeouts = new Set();
-  const activeIntervals = new Set();
+  const timers = createTrackedTimers();
   let activeSubs = 0;
   let totalSubsCreated = 0;
-
-  const trackedSetTimeout = (fn, ms, ...args) => {
-    const id = setTimeout(() => {
-      activeTimeouts.delete(id);
-      fn(...args);
-    }, ms);
-    activeTimeouts.add(id);
-    return id;
-  };
-  const trackedClearTimeout = (id) => {
-    activeTimeouts.delete(id);
-    clearTimeout(id);
-  };
-  const trackedSetInterval = (fn, ms, ...args) => {
-    const id = setInterval(fn, ms, ...args);
-    activeIntervals.add(id);
-    return id;
-  };
-  const trackedClearInterval = (id) => {
-    activeIntervals.delete(id);
-    clearInterval(id);
-  };
-
-  class MockCustomEvent extends Event {
-    constructor(type, init = {}) {
-      super(type, init);
-      this.detail = init?.detail ?? null;
-    }
-  }
 
   const wptAssertions = createWptAssertions();
 
   const sandbox = {
+    ...createBaseBrowserGlobals(timers),
     navigator: {
       userActivation: { isActive: true, hasBeenActive: true },
     },
-    EventTarget,
-    Event,
-    CustomEvent: MockCustomEvent,
-    AbortController,
-    AbortSignal,
-    DataView,
-    Uint8Array,
-    ArrayBuffer,
-    TextEncoder,
-    TextDecoder,
-    DOMException,
-    Error,
-    TypeError,
-    RangeError,
-    SyntaxError,
-    Math,
-    Date,
-    JSON,
-    Promise,
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
-    setInterval: trackedSetInterval,
-    clearInterval: trackedClearInterval,
-    queueMicrotask,
-    console,
-    performance: { now: () => Date.now() },
     __specInstalledApis: Object.create(null),
     __specCapturedUserActivation: true,
     ...wptAssertions,
@@ -1280,8 +1226,8 @@ function createWptSandbox() {
     __specRuntimeSubscribe: (transport, method, params, onEvent) => {
       calls.push({ kind: "subscribe", transport, method, params });
       const unsub = mockRuntimeSubscribe(transport, method, params, onEvent, {
-        setTimeout: trackedSetTimeout,
-        clearTimeout: trackedClearTimeout,
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
         onUnsubscribe: () => {
           activeSubs = Math.max(0, activeSubs - 1);
         },
@@ -1301,12 +1247,7 @@ function createWptSandbox() {
     sandbox,
     calls,
     stats: () => ({ activeSubs, totalSubsCreated }),
-    cleanup: () => {
-      for (const id of activeTimeouts) clearTimeout(id);
-      activeTimeouts.clear();
-      for (const id of activeIntervals) clearInterval(id);
-      activeIntervals.clear();
-    },
+    cleanup: timers.cleanup,
   };
 }
 

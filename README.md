@@ -139,7 +139,7 @@ With `--allow-host-synthesis`, you can also draft, statically audit, 3-OS dry-ru
 
 ## Supported LLM Providers & Models
 
-Switch providers via `--provider`, `--model`, environment variables, or the live browser switcher:
+Switch providers via `--provider`, `--model`, `--reasoning=<auto|none|minimal|low|medium|high>`, environment variables, or the live browser switcher (with **Fast / Balanced / Deep** speed presets):
 
 - **Google Gemini (`GEMINI_API_KEY` / `GOOGLE_GENERATIVE_AI_API_KEY`):** default `gemini-4-hydrogen` (`hydrogen`), plus `gemini-4-carbon` (`carbon`), `gemini-4-argon` (`argon`), `gemini-4-neon` (`neon`), `gemini-3.8-flash`, `gemini-3.5-flash-lite` (`flash-lite`). Uses `@ai-sdk/google` `.interactions(...)` by default (`--google-api=generateContent` overrides).
 - **Anthropic (`ANTHROPIC_API_KEY`):** default `claude-sonnet-5-5` (`sonnet`), plus `claude-opus-5-5` (`opus`), `claude-fable-5-2` (`fable`), `claude-haiku-5-5` (`haiku`).
@@ -180,6 +180,9 @@ node src/cli.js --mock --auto-grant --allow-origin=https://example.com --target-
 # Deploy your own copy of the 5x5 standalone demo matrix to Cloudflare Workers
 npm run deploy:standalone
 
+# Run full headless Chrome + CDP E2E audit across all Workbench & Standalone routes
+npm run verify:browser
+
 # Run end-to-end verification against the public HTTPS matrix
 npm run verify:public:live
 ```
@@ -206,7 +209,7 @@ spec-runtime/
 ├── standalone-apps/             # 5x5 decoupled static apps (deployable to Cloudflare Workers)
 ├── helpers/                     # 6 optional macOS Swift hardware helpers
 ├── docs/                        # 8 detailed architecture & engineering design docs
-└── tests/                       # 197 unit & HTTP integration tests (node --test)
+└── tests/                       # 207 unit & HTTP integration tests (node --test)
 ```
 
 ## Documentation & Community

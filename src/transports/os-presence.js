@@ -111,16 +111,24 @@ export function createOsPresenceTransport({
   platform = process.platform,
   readFileImpl,
 } = {}) {
-  const allowAssertionsFileProbe = typeof readFileImpl === "function" || execImpl === execFileAsync;
+  const isDefaultExec = execImpl === execFileAsync;
+  const allowAssertionsFileProbe = typeof readFileImpl === "function" || isDefaultExec;
   const readFile = typeof readFileImpl === "function" ? readFileImpl : fs.promises.readFile;
+  let assertionsFileDenied = false;
+  let cachedDarwin = null;
+  let cachedDarwinAt = 0;
+  let inFlightDarwin = null;
 
   async function probeMacosDnd() {
-    if (allowAssertionsFileProbe) {
+    if (allowAssertionsFileProbe && (!assertionsFileDenied || typeof readFileImpl === "function")) {
       try {
         const assertionsPath = path.join(os.homedir(), "Library", "DoNotDisturb", "DB", "Assertions.json");
         const raw = await readFile(assertionsPath, "utf8");
         return { ok: true, active: parseMacosAssertionsDnd(raw), via: "assertions" };
-      } catch {
+      } catch (err) {
+        if (isDefaultExec && (err?.code === "EPERM" || err?.code === "EACCES" || err?.code === "ENOENT")) {
+          assertionsFileDenied = true;
+        }
         // Expected under macOS TCC (EPERM) or missing file (ENOENT); fall through to defaults.
       }
     }
@@ -139,35 +147,58 @@ export function createOsPresenceTransport({
   }
 
   async function readDarwinState() {
-    const [hidRes, rootRes, dndRes] = await Promise.allSettled([
-      execImpl("ioreg", ["-r", "-c", "IOHIDSystem", "-d", "1"], {
-        timeout: 2000,
-        maxBuffer: 2 * 1024 * 1024,
-      }),
-      execImpl("ioreg", ["-n", "Root", "-d", "1"], {
-        timeout: 2000,
-        maxBuffer: 4 * 1024 * 1024,
-      }),
-      probeMacosDnd(),
-    ]);
+    const now = Date.now();
+    if (isDefaultExec && cachedDarwin && now - cachedDarwinAt < 500) {
+      return { ...cachedDarwin, measuredAt: now };
+    }
+    if (isDefaultExec && inFlightDarwin) {
+      return inFlightDarwin;
+    }
 
-    const hidOk = hidRes.status === "fulfilled";
-    const rootOk = rootRes.status === "fulfilled";
-    const dndOk = dndRes.status === "fulfilled" && dndRes.value.ok;
+    const work = (async () => {
+      const [hidRes, rootRes, dndRes] = await Promise.allSettled([
+        execImpl("ioreg", ["-r", "-c", "IOHIDSystem", "-d", "1"], {
+          timeout: 2000,
+          maxBuffer: 2 * 1024 * 1024,
+        }),
+        execImpl("ioreg", ["-n", "Root", "-d", "1"], {
+          timeout: 2000,
+          maxBuffer: 4 * 1024 * 1024,
+        }),
+        probeMacosDnd(),
+      ]);
 
-    const hidOutput = hidOk ? hidRes.value.stdout : "";
-    const sessionLocked = rootOk ? parseMacosRootLocked(rootRes.value.stdout) : false;
-    const dndActive = dndOk ? dndRes.value.active : false;
+      const hidOk = hidRes.status === "fulfilled";
+      const rootOk = rootRes.status === "fulfilled";
+      const dndOk = dndRes.status === "fulfilled" && dndRes.value.ok;
 
-    const parsed = parseMacosPresenceOutput({ hidOutput, sessionLocked, dndActive });
-    const source = hidOk || rootOk ? "darwin-ioreg" : dndOk ? `darwin-${dndRes.value.via}` : "darwin-fallback";
+      const hidOutput = hidOk ? hidRes.value.stdout : "";
+      const sessionLocked = rootOk ? parseMacosRootLocked(rootRes.value.stdout) : false;
+      const dndActive = dndOk ? dndRes.value.active : false;
 
-    return {
-      ...parsed,
-      platform: "darwin",
-      source,
-      measuredAt: Date.now(),
-    };
+      const parsed = parseMacosPresenceOutput({ hidOutput, sessionLocked, dndActive });
+      const source = hidOk || rootOk ? "darwin-ioreg" : dndOk ? `darwin-${dndRes.value.via}` : "darwin-fallback";
+
+      const result = {
+        ...parsed,
+        platform: "darwin",
+        source,
+        measuredAt: Date.now(),
+      };
+      if (isDefaultExec) {
+        cachedDarwin = result;
+        cachedDarwinAt = result.measuredAt;
+      }
+      return result;
+    })();
+
+    if (isDefaultExec) {
+      inFlightDarwin = work.finally(() => {
+        inFlightDarwin = null;
+      });
+      return inFlightDarwin;
+    }
+    return work;
   }
 
   async function readLinuxState() {

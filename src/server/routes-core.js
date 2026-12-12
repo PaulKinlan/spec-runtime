@@ -102,6 +102,14 @@ export async function handleCoreRoutes(req, res, reqUrl, ctx) {
           }
           patch.googleApi = g || undefined;
         }
+        if (Object.prototype.hasOwnProperty.call(body, "reasoning")) {
+          const r = body.reasoning ? String(body.reasoning).trim().toLowerCase() : "";
+          if (r && !["auto", "none", "minimal", "low", "medium", "high"].includes(r)) {
+            sendJson(res, 400, { ok: false, error: `Invalid reasoning '${r}'` });
+            return true;
+          }
+          patch.reasoning = r || undefined;
+        }
         if (Object.prototype.hasOwnProperty.call(body, "useCache")) {
           patch.useCache = Boolean(body.useCache);
         }

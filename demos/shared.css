@@ -722,6 +722,39 @@ a:hover {
   font-weight: 500;
 }
 
+.wb-speed-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.wb-preset-btn {
+  padding: 5px 8px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.wb-preset-btn:hover {
+  color: var(--fg);
+}
+
+.wb-preset-btn.is-active {
+  background: var(--surface);
+  color: var(--fg);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-sm);
+}
+
 .wb-check-row {
   display: flex;
   align-items: center;
@@ -3824,6 +3857,11 @@ pre.code-block {
   align-content: flex-start;
 }
 
+#hf-curated-chips {
+  min-height: 5.5rem;
+  align-content: flex-start;
+}
+
 .hf-model-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
@@ -4273,7 +4311,7 @@ pre.code-block {
 
 .wb-ce-gutter {
   flex: 0 0 auto;
-  min-width: 3ch;
+  min-width: calc(3ch + 16px);
   height: 100%;
   padding: 10px 8px 32px;
   text-align: right;
@@ -4507,9 +4545,10 @@ pre.code-block {
 
 .prim-bp-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
   gap: 0.75rem;
-  min-height: 11.5rem;
+  min-height: 15.25rem;
+  align-content: start;
   margin-bottom: 1rem;
 }
 
@@ -4519,6 +4558,18 @@ pre.code-block {
 
 #prim-active-desc {
   min-height: 2.6rem;
+}
+
+#prim-substrate-badge {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#prim-run-badge {
+  min-width: 5.25rem;
+  text-align: center;
 }
 
 #prim-proposed-syntax {
@@ -4892,6 +4943,33 @@ pre.code-block {
   border-bottom: 1px solid var(--line);
   background: var(--surface-subtle);
   flex-shrink: 0;
+}
+
+#idl-ide-status {
+  min-width: 5rem;
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
+@media (min-width: 960px) {
+  .studio-ide-pane-head {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .studio-ide-pane-head .tab-row {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .studio-ide-pane-head .studio-actions {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
 }
 
 .studio-ide-pane-body {

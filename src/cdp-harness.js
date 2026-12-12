@@ -17,6 +17,7 @@ import { discoverAndMaterializeApi, materializeLazySpec, processHtmlDocument } f
 import { buildWindowApiProxyScript } from "./proxy-shells.js";
 import { injectSynthesizedShims } from "./spec-parser.js";
 import { buildOriginTrialBundle, evaluateCustomResponseHeaders } from "./surface-synthesizer.js";
+import { EAGER_SYNTH_PAGES } from "./workbench-ssr.js";
 
 const DEFAULT_ALLOWED_SPEC_HOSTS = new Set([
   "w3c.github.io",
@@ -172,6 +173,10 @@ function patchSingleCspPolicy(policyStr, scriptHashes) {
 
 export function patchCspHeadersForInjectedScripts(responseHeaders = [], html = "") {
   if (!Array.isArray(responseHeaders) || !responseHeaders.length) return responseHeaders || [];
+  const hasCsp = responseHeaders.some(
+    (h) => h && typeof h.name === "string" && h.name.toLowerCase() === "content-security-policy",
+  );
+  if (!hasCsp) return responseHeaders;
   const hashes = collectInjectedInlineScriptHashes(html);
   if (!hashes.length) return responseHeaders;
 
@@ -407,6 +412,7 @@ export async function launchSpecBrowser({
   startUrl,
   secondaryUrls = [],
   preferChromeForTesting = false,
+  headless = false,
   router,
   llmOptions = {},
   useCache = true,
@@ -447,10 +453,10 @@ export async function launchSpecBrowser({
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "spec-runtime-chrome-"));
   const browser = await puppeteer.launch({
     executablePath,
-    headless: false,
+    headless,
     pipe: true,
     userDataDir,
-    defaultViewport: null,
+    defaultViewport: headless ? { width: 1280, height: 800 } : null,
     args: ["--no-first-run", "--no-default-browser-check"],
   });
 
@@ -871,6 +877,11 @@ export async function launchSpecBrowser({
           }
         }
 
+        if (finalHtml === rawHtml) {
+          await client.send("Fetch.continueResponse", { requestId });
+          return;
+        }
+
         const headers = sanitizeInterceptedResponseHeaders(responseHeaders, finalHtml);
         await client.send("Fetch.fulfillRequest", {
           requestId,
@@ -908,31 +919,8 @@ export async function launchSpecBrowser({
   const mainPage = pages[0] || (await browser.newPage());
   await attachPage(mainPage);
   const targetUrl = new URL(startUrl, origin);
-  const INSTANT_PATHS = new Set([
-    "/",
-    "/index.html",
-    "/about.html",
-    "/build.html",
-    "/docs.html",
-    "/transports.html",
-    "/idl-studio.html",
-    "/hf-api-studio.html",
-    "/spec-labs.html",
-    "/os-capabilities.html",
-    "/primitive-lab.html",
-    "/app-ai-studio.html",
-    "/app-desk-control.html",
-    "/window-api.html",
-    "/compute-pressure.html",
-    "/compare-formats.html",
-    "/loading.html",
-    "/heart-rate-proxy.html",
-    "/haptics-proxy.html",
-    "/thermal-proxy.html",
-    "/ambient-light-proxy.html",
-  ]);
   const initialNavUrl =
-    targetUrl.origin === origin && !INSTANT_PATHS.has(targetUrl.pathname)
+    targetUrl.origin === origin && EAGER_SYNTH_PAGES.has(targetUrl.pathname)
       ? `${origin}/loading.html?target=${encodeURIComponent(targetUrl.pathname + targetUrl.search)}`
       : startUrl;
   await mainPage.goto(initialNavUrl, { waitUntil: "domcontentloaded" });

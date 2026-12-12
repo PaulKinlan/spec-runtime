@@ -1473,15 +1473,15 @@
     async function loadSelectedDevrelPacket(slug) {
       if (!slug) return;
       try {
-        const res = await fetch(`/api/devrel-packets/${encodeURIComponent(slug)}`, { cache: "no-store" });
-        if (!res.ok) {
+        const res = await fetch(`/api/devrel-packets/${encodeURIComponent(slug)}?optional=1`, { cache: "no-store" });
+        const data = res.ok ? await res.json() : null;
+        if (!res.ok || !data?.packet) {
           activeDevrelPacket = null;
           renderDenominators(null);
           renderFrictionTable([]);
           devrelPacketJson.textContent = `// Packet '${slug}' has not been saved yet. Run the 9-Step DX Check or log a friction item to initialize it.`;
           return;
         }
-        const data = await res.json();
         activeDevrelPacket = data.packet || null;
         renderDenominators(data.denominators);
         renderFrictionTable(activeDevrelPacket?.friction || []);

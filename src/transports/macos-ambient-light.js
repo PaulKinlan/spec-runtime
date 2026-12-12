@@ -60,7 +60,35 @@ export function parseIoregAmbient(stdout) {
   };
 }
 
-export function createMacosAmbientLightTransport({ execImpl = execFileAsync } = {}) {
+export function createMacosAmbientLightTransport({ execImpl = execFileAsync, cacheTtlMs = 400 } = {}) {
+  const isDefaultExec = execImpl === execFileAsync;
+  let cachedReading = null;
+  let cachedAt = 0;
+  let inFlightRead = null;
+
+  async function probeDarwinAmbient() {
+    // Query only IOMobileFramebuffer (typically ~20-80ms) instead of dumping the entire IOKit tree (`ioreg -l -w 0`, >2.5s timeout).
+    const primary = await execImpl("ioreg", ["-r", "-c", "IOMobileFramebuffer", "-d", "1", "-w", "0"], {
+      timeout: 1500,
+      maxBuffer: 2 * 1024 * 1024,
+    });
+    const parsedPrimary = parseIoregAmbient(primary?.stdout);
+    if (parsedPrimary.source !== "default-indoor" || !isDefaultExec) {
+      return parsedPrimary;
+    }
+    try {
+      const lmu = await execImpl("ioreg", ["-r", "-c", "AppleLMUController", "-d", "1", "-w", "0"], {
+        timeout: 1000,
+        maxBuffer: 1024 * 1024,
+      });
+      const parsedLmu = parseIoregAmbient(lmu?.stdout);
+      if (parsedLmu.source !== "default-indoor") {
+        return { ...parsedLmu, brightnessStep: parsedPrimary.brightnessStep };
+      }
+    } catch {}
+    return parsedPrimary;
+  }
+
   async function readQuantized() {
     if (process.platform !== "darwin") {
       return {
@@ -71,21 +99,34 @@ export function createMacosAmbientLightTransport({ execImpl = execFileAsync } = 
         measuredAt: Date.now(),
       };
     }
-    try {
-      const { stdout } = await execImpl("ioreg", ["-l", "-w", "0"], {
-        timeout: 2500,
-        maxBuffer: 8 * 1024 * 1024,
-      });
-      return parseIoregAmbient(stdout);
-    } catch {
-      return {
-        ...quantizeLux(180),
-        brightnessStep: 0.6,
-        quantized: true,
-        source: "ioreg-fallback",
-        measuredAt: Date.now(),
-      };
+    const now = Date.now();
+    if (isDefaultExec && cachedReading && now - cachedAt < cacheTtlMs) {
+      return { ...cachedReading, measuredAt: now };
     }
+    if (inFlightRead) return inFlightRead;
+
+    inFlightRead = (async () => {
+      try {
+        const reading = await probeDarwinAmbient();
+        if (isDefaultExec) {
+          cachedReading = reading;
+          cachedAt = Date.now();
+        }
+        return reading;
+      } catch {
+        return {
+          ...quantizeLux(180),
+          brightnessStep: 0.6,
+          quantized: true,
+          source: "ioreg-fallback",
+          measuredAt: Date.now(),
+        };
+      } finally {
+        inFlightRead = null;
+      }
+    })();
+
+    return inFlightRead;
   }
 
   return {

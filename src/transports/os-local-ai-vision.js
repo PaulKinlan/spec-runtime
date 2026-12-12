@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createLineHelperDaemon } from "./helper-daemon.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DEFAULT_HELPER_BIN = path.join(ROOT, ".cache", "bin", "macos-vision");
@@ -456,6 +457,10 @@ export function createOsLocalAiVisionTransport({
   const hasCustomExec = typeof execImpl === "function";
   const resolvedBinPath = helperBinPath || DEFAULT_HELPER_BIN;
   const checkExists = typeof existsSyncImpl === "function" ? existsSyncImpl : fs.existsSync;
+  const daemon =
+    !hasCustomExec && platform === "darwin"
+      ? createLineHelperDaemon({ args: ["--daemon"], idleMs: 30_000, timeoutMs })
+      : null;
 
   const statusListeners = new Set();
   let activeOperations = 0;
@@ -509,6 +514,22 @@ export function createOsLocalAiVisionTransport({
       const jsonPayload = JSON.stringify({ task, text: cleanText, targetLocale });
       const stdinPayload =
         Buffer.byteLength(jsonPayload, "utf8") <= MAX_INPUT_BYTES ? jsonPayload : cleanText;
+      if (daemon && Buffer.byteLength(jsonPayload, "utf8") <= MAX_INPUT_BYTES) {
+        try {
+          const line = await daemon.send(resolvedBinPath, jsonPayload, timeoutMs);
+          const parsed = parseVisionHelperJson(line);
+          if (parsed.ok) return parsed.data;
+          if (parsed.error === "InputTooLarge") {
+            const capErr = new Error(`InputTooLarge: exceeded ${MAX_INPUT_BYTES}-byte limit`);
+            capErr.code = "InputTooLarge";
+            capErr.maxBytes = MAX_INPUT_BYTES;
+            throw capErr;
+          }
+        } catch (err) {
+          if (err?.code === "InputTooLarge") throw err;
+          // Fall through cleanly to single-shot invocation / JS fallback.
+        }
+      }
       try {
         const res = hasCustomExec
           ? await execImpl(resolvedBinPath, [], { timeout: timeoutMs, input: stdinPayload })
@@ -734,6 +755,10 @@ export function createOsLocalAiVisionTransport({
       };
       signal?.addEventListener("abort", stop, { once: true });
       return stop;
+    },
+
+    close() {
+      daemon?.close();
     },
   };
 }

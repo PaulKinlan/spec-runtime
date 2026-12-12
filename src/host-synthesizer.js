@@ -12,6 +12,7 @@ import {
   streamModelText,
   stripCodeFences,
 } from "./llm-bridge.js";
+import { createTrackedTimers } from "./vm-sandbox.js";
 
 export const HOST_TRANSPORT_NAME_RE = /^host-[a-z0-9][a-z0-9-]{1,48}$/;
 
@@ -985,30 +986,7 @@ function createMockOsCallbacks(platform, { failAll = false } = {}) {
 }
 
 function createIsolatedHostVm() {
-  const activeTimeouts = new Set();
-  const activeIntervals = new Set();
-
-  const trackedSetTimeout = (fn, ms, ...args) => {
-    const id = setTimeout(() => {
-      activeTimeouts.delete(id);
-      fn(...args);
-    }, ms);
-    activeTimeouts.add(id);
-    return id;
-  };
-  const trackedClearTimeout = (id) => {
-    activeTimeouts.delete(id);
-    clearTimeout(id);
-  };
-  const trackedSetInterval = (fn, ms, ...args) => {
-    const id = setInterval(fn, ms, ...args);
-    activeIntervals.add(id);
-    return id;
-  };
-  const trackedClearInterval = (id) => {
-    activeIntervals.delete(id);
-    clearInterval(id);
-  };
+  const timers = createTrackedTimers();
 
   const sandbox = {
     Math,
@@ -1035,10 +1013,10 @@ function createIsolatedHostVm() {
     ArrayBuffer,
     AbortController,
     AbortSignal,
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
-    setInterval: trackedSetInterval,
-    clearInterval: trackedClearInterval,
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+    setInterval: timers.setInterval,
+    clearInterval: timers.clearInterval,
     queueMicrotask,
   };
 
@@ -1046,12 +1024,7 @@ function createIsolatedHostVm() {
     codeGeneration: { strings: false, wasm: false },
   });
 
-  function cleanup() {
-    for (const id of activeTimeouts) clearTimeout(id);
-    activeTimeouts.clear();
-    for (const id of activeIntervals) clearInterval(id);
-    activeIntervals.clear();
-  }
+  const cleanup = timers.cleanup;
 
   return { vmContext, cleanup };
 }

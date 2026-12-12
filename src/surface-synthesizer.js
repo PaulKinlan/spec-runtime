@@ -5,6 +5,7 @@ import {
   streamModelText,
   stripCodeFences,
 } from "./llm-bridge.js";
+import { createBaseBrowserGlobals, createTrackedTimers } from "./vm-sandbox.js";
 
 const CUSTOM_ELEMENT_TAG_RE = /^[a-z][a-z0-9._-]*-[a-z0-9._-]*$/;
 const RESERVED_CUSTOM_ELEMENT_NAMES = new Set([
@@ -323,8 +324,7 @@ function createMockTransportBridge(calls, subState) {
 function createWorkerSandbox() {
   const calls = [];
   const subState = { activeSubs: 0, totalSubsCreated: 0 };
-  const activeTimeouts = new Set();
-  const activeIntervals = new Set();
+  const timers = createTrackedTimers();
   const postedMessages = [];
 
   class WorkerGlobalScope extends EventTarget {}
@@ -335,66 +335,15 @@ function createWorkerSandbox() {
       this.language = "en-US";
     }
   }
-  class MockCustomEvent extends Event {
-    constructor(type, init = {}) {
-      super(type, init);
-      this.detail = init?.detail ?? null;
-    }
-  }
-
-  const trackedSetTimeout = (fn, ms, ...args) => {
-    const id = setTimeout(() => {
-      activeTimeouts.delete(id);
-      fn(...args);
-    }, ms);
-    activeTimeouts.add(id);
-    return id;
-  };
-  const trackedClearTimeout = (id) => {
-    activeTimeouts.delete(id);
-    clearTimeout(id);
-  };
-  const trackedSetInterval = (fn, ms, ...args) => {
-    const id = setInterval(fn, ms, ...args);
-    activeIntervals.add(id);
-    return id;
-  };
-  const trackedClearInterval = (id) => {
-    activeIntervals.delete(id);
-    clearInterval(id);
-  };
 
   const bridge = createMockTransportBridge(calls, subState);
   const scopeEvents = new WorkerGlobalScope();
 
   const sandbox = {
+    ...createBaseBrowserGlobals(timers),
     WorkerGlobalScope,
     WorkerNavigator,
     navigator: new WorkerNavigator(),
-    EventTarget,
-    Event,
-    CustomEvent: MockCustomEvent,
-    AbortController,
-    AbortSignal,
-    DataView,
-    Uint8Array,
-    ArrayBuffer,
-    TextEncoder,
-    TextDecoder,
-    DOMException,
-    Error,
-    TypeError,
-    Math,
-    Date,
-    JSON,
-    Promise,
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
-    setInterval: trackedSetInterval,
-    clearInterval: trackedClearInterval,
-    queueMicrotask,
-    console,
-    performance: { now: () => Date.now() },
     postMessage: (msg) => postedMessages.push(msg),
     addEventListener: scopeEvents.addEventListener.bind(scopeEvents),
     removeEventListener: scopeEvents.removeEventListener.bind(scopeEvents),
@@ -414,12 +363,7 @@ function createWorkerSandbox() {
     calls,
     subState,
     postedMessages,
-    cleanup: () => {
-      for (const id of activeTimeouts) clearTimeout(id);
-      activeTimeouts.clear();
-      for (const id of activeIntervals) clearInterval(id);
-      activeIntervals.clear();
-    },
+    cleanup: timers.cleanup,
   };
 }
 
@@ -902,8 +846,7 @@ function installForbiddenSinkGuards(proto) {
 function createDomVerificationSandbox(allowedTransports, domOptions = {}) {
   const calls = [];
   const subState = { activeSubs: 0, totalSubsCreated: 0 };
-  const activeTimeouts = new Set();
-  const activeIntervals = new Set();
+  const timers = createTrackedTimers();
   const registeredProperties = [];
   const addedWorklets = [];
   const createdBlobUrls = [];
@@ -1065,13 +1008,6 @@ function createDomVerificationSandbox(allowedTransports, domOptions = {}) {
     }
   }
 
-  class MockCustomEvent extends Event {
-    constructor(type, init = {}) {
-      super(type, init);
-      this.detail = init?.detail ?? null;
-    }
-  }
-
   class MockHighlight extends Set {
     constructor(...ranges) {
       super(ranges);
@@ -1212,29 +1148,9 @@ function createDomVerificationSandbox(allowedTransports, domOptions = {}) {
   };
 
   const bridge = createMockTransportBridge(calls, subState);
-  const trackedSetTimeout = (fn, ms, ...args) => {
-    const id = setTimeout(() => {
-      activeTimeouts.delete(id);
-      fn(...args);
-    }, ms);
-    activeTimeouts.add(id);
-    return id;
-  };
-  const trackedClearTimeout = (id) => {
-    activeTimeouts.delete(id);
-    clearTimeout(id);
-  };
-  const trackedSetInterval = (fn, ms, ...args) => {
-    const id = setInterval(fn, ms, ...args);
-    activeIntervals.add(id);
-    return id;
-  };
-  const trackedClearInterval = (id) => {
-    activeIntervals.delete(id);
-    clearInterval(id);
-  };
 
   const sandbox = {
+    ...createBaseBrowserGlobals(timers),
     document: documentMock,
     HTMLElement: MockHTMLElement,
     Element: MockNode,
@@ -1255,23 +1171,11 @@ function createDomVerificationSandbox(allowedTransports, domOptions = {}) {
       addEventListener() {},
       removeEventListener() {},
     }),
-    requestAnimationFrame: (cb) => trackedSetTimeout(() => cb(Date.now()), 0),
-    cancelAnimationFrame: trackedClearTimeout,
+    requestAnimationFrame: (cb) => timers.setTimeout(() => cb(Date.now()), 0),
+    cancelAnimationFrame: timers.clearTimeout,
     navigator: {
       userActivation: { isActive: true, hasBeenActive: true },
     },
-    EventTarget,
-    Event,
-    CustomEvent: MockCustomEvent,
-    AbortController,
-    AbortSignal,
-    DOMException,
-    Error,
-    TypeError,
-    Math,
-    Date,
-    JSON,
-    Promise,
     Map,
     Set,
     Array,
@@ -1279,13 +1183,6 @@ function createDomVerificationSandbox(allowedTransports, domOptions = {}) {
     String,
     Number,
     Boolean,
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
-    setInterval: trackedSetInterval,
-    clearInterval: trackedClearInterval,
-    queueMicrotask,
-    console,
-    performance: { now: () => Date.now() },
     __specRuntimeCall: bridge.__specRuntimeCall,
     __specRuntimeSubscribe: bridge.__specRuntimeSubscribe,
   };
@@ -1305,12 +1202,7 @@ function createDomVerificationSandbox(allowedTransports, domOptions = {}) {
     revokedBlobUrls,
     cssHighlights,
     allowed: new Set(allowedTransports),
-    cleanup: () => {
-      for (const id of activeTimeouts) clearTimeout(id);
-      activeTimeouts.clear();
-      for (const id of activeIntervals) clearInterval(id);
-      activeIntervals.clear();
-    },
+    cleanup: timers.cleanup,
   };
 }
 

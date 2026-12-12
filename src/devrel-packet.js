@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { parseWebIdlContract } from "./idl-studio.js";
 import { mockRuntimeCall, mockRuntimeSubscribe } from "./verifier.js";
+import { createBaseBrowserGlobals, createTrackedTimers, resolveGlobalMount } from "./vm-sandbox.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const DEFAULT_DEVREL_PACKETS_DIR = path.join(ROOT, ".cache", "devrel-packets");
@@ -607,28 +608,6 @@ export function recordFrictionItem(slug, item, dir = DEFAULT_DEVREL_PACKETS_DIR)
 // Isolated VM Sandbox & 9-Check Chrome DevRel DX Friction Runner
 // ---------------------------------------------------------------------------
 
-function resolveMount(sandbox, mountPath) {
-  const parts = String(mountPath || "")
-    .split(".")
-    .filter(Boolean);
-  if (parts.length === 0) return undefined;
-  let cur;
-  if (parts[0] === "window" || parts[0] === "self" || parts[0] === "globalThis") {
-    parts.shift();
-    cur = sandbox.window;
-  } else if (parts[0] === "navigator") {
-    parts.shift();
-    cur = sandbox.navigator;
-  } else {
-    cur = sandbox.window;
-  }
-  for (const key of parts) {
-    if (!cur || (typeof cur !== "object" && typeof cur !== "function")) return undefined;
-    cur = cur[key];
-  }
-  return cur;
-}
-
 async function invokeWithTimeout(fn, timeoutMs = 300) {
   let timer = null;
   try {
@@ -680,41 +659,11 @@ function createDxSandbox({
 } = {}) {
   const calls = [];
   const mediaQueriesChecked = [];
-  const activeTimeouts = new Set();
-  const activeIntervals = new Set();
+  const timers = createTrackedTimers();
   const activeSubIds = new Set();
   let nextSubId = 0;
   let visibilityChecked = false;
   let visibilityListenerRegistered = false;
-
-  const trackedSetTimeout = (fn, ms, ...args) => {
-    const id = setTimeout(() => {
-      activeTimeouts.delete(id);
-      fn(...args);
-    }, ms);
-    activeTimeouts.add(id);
-    return id;
-  };
-  const trackedClearTimeout = (id) => {
-    activeTimeouts.delete(id);
-    clearTimeout(id);
-  };
-  const trackedSetInterval = (fn, ms, ...args) => {
-    const id = setInterval(fn, ms, ...args);
-    activeIntervals.add(id);
-    return id;
-  };
-  const trackedClearInterval = (id) => {
-    activeIntervals.delete(id);
-    clearInterval(id);
-  };
-
-  class MockCustomEvent extends Event {
-    constructor(type, init = {}) {
-      super(type, init);
-      this.detail = init?.detail ?? null;
-    }
-  }
 
   const docObj = {
     addEventListener(type) {
@@ -790,31 +739,8 @@ function createDxSandbox({
     },
     isSecureContext: true,
     matchMedia,
-    EventTarget,
-    Event,
-    CustomEvent: MockCustomEvent,
-    AbortController,
-    AbortSignal,
-    DataView,
-    Uint8Array,
-    ArrayBuffer,
-    TextEncoder,
-    TextDecoder,
-    DOMException,
-    Error,
-    TypeError,
-    RangeError,
-    Math,
-    Date,
-    JSON,
-    Promise,
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
-    setInterval: trackedSetInterval,
-    clearInterval: trackedClearInterval,
-    queueMicrotask,
+    ...createBaseBrowserGlobals(timers),
     console: { log() {}, warn() {}, error() {}, info() {} },
-    performance: { now: () => Date.now() },
     __specInstalledApis: Object.create(null),
     __specCapturedUserActivation: Boolean(userActivation),
     __specRuntimeCall: async (transport, method, params = {}) => {
@@ -861,8 +787,8 @@ function createDxSandbox({
       const subId = ++nextSubId;
       const unsub = mockRuntimeSubscribe(transport, method, params, onEvent, {
         autoEmitBle: true,
-        setTimeout: trackedSetTimeout,
-        clearTimeout: trackedClearTimeout,
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
         onUnsubscribe: () => {
           activeSubIds.delete(subId);
         },
@@ -894,13 +820,8 @@ function createDxSandbox({
       mediaQueriesChecked: [...mediaQueriesChecked],
       activeSubscriptions: activeSubIds.size,
     }),
-    mount: (mountPath) => resolveMount(sandbox, mountPath),
-    cleanup: () => {
-      for (const id of activeTimeouts) clearTimeout(id);
-      activeTimeouts.clear();
-      for (const id of activeIntervals) clearInterval(id);
-      activeIntervals.clear();
-    },
+    mount: (mountPath) => resolveGlobalMount(sandbox, mountPath),
+    cleanup: timers.cleanup,
   };
 }
 

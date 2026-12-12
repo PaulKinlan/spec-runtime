@@ -18,6 +18,7 @@ export function createDefaultRuntimeConfig() {
     provider: undefined,
     model: undefined,
     googleApi: undefined,
+    reasoning: undefined,
     mock: false,
     useCache: true,
   };
@@ -36,6 +37,9 @@ export function createDefaultRuntimeConfig() {
       }
       if (Object.prototype.hasOwnProperty.call(patch, "googleApi")) {
         state.googleApi = patch.googleApi ? String(patch.googleApi).trim() : undefined;
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, "reasoning")) {
+        state.reasoning = patch.reasoning ? String(patch.reasoning).trim().toLowerCase() : undefined;
       }
       if (Object.prototype.hasOwnProperty.call(patch, "mock")) {
         state.mock = Boolean(patch.mock);

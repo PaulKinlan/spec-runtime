@@ -250,6 +250,11 @@ export function createOsAppIntentsTransport({
 } = {}) {
   const effectiveCooldownMs = Math.max(0, Number(cooldownMs) || 0);
   const lastInvokeByOrigin = new Map();
+  const isDefaultExec = execImpl === execFileAsync;
+  const shortcutsCacheTtlMs = 10_000;
+  let cachedNativeList = null;
+  let cachedNativeListAt = 0;
+  let inFlightList = null;
 
   async function listActions(params = {}) {
     const mode = params?.mode === "simulator" ? "simulator" : "native";
@@ -280,33 +285,59 @@ export function createOsAppIntentsTransport({
       };
     }
 
-    try {
-      const result = await execImpl("shortcuts", ["list"], { timeout: 2000 });
-      const stdout = typeof result === "string" ? result : result?.stdout || "";
-      const names = parseShortcutsList(stdout);
-      const shortcutActions = names.map((name) => ({
-        actionId: `${SHORTCUT_PREFIX}${name}`,
-        kind: "shortcut",
-        name,
-        description: `Scoped macOS Shortcut '${name}' (read-only preview unless explicitly safe).`,
-        requiresUserActivation: true,
-      }));
+    const now = nowFn();
+    if (isDefaultExec && cachedNativeList && now - cachedNativeListAt < shortcutsCacheTtlMs) {
       return {
-        mode: "native",
-        platform,
-        shortcutsAvailable: true,
-        actions: [...builtinActions, ...shortcutActions],
-      };
-    } catch (err) {
-      return {
-        mode: "native",
-        platform,
-        shortcutsAvailable: false,
-        fallback: true,
-        reason: String(err?.message || err),
-        actions: builtinActions,
+        ...cachedNativeList,
+        actions: cachedNativeList.actions.map((a) => ({ ...a })),
       };
     }
+    if (isDefaultExec && inFlightList) {
+      return inFlightList;
+    }
+
+    const work = (async () => {
+      try {
+        const result = await execImpl("shortcuts", ["list"], { timeout: 2000 });
+        const stdout = typeof result === "string" ? result : result?.stdout || "";
+        const names = parseShortcutsList(stdout);
+        const shortcutActions = names.map((name) => ({
+          actionId: `${SHORTCUT_PREFIX}${name}`,
+          kind: "shortcut",
+          name,
+          description: `Scoped macOS Shortcut '${name}' (read-only preview unless explicitly safe).`,
+          requiresUserActivation: true,
+        }));
+        const res = {
+          mode: "native",
+          platform,
+          shortcutsAvailable: true,
+          actions: [...builtinActions, ...shortcutActions],
+        };
+        if (isDefaultExec) {
+          cachedNativeList = res;
+          cachedNativeListAt = nowFn();
+        }
+        return res;
+      } catch (err) {
+        return {
+          mode: "native",
+          platform,
+          shortcutsAvailable: false,
+          fallback: true,
+          reason: String(err?.message || err),
+          actions: builtinActions,
+        };
+      }
+    })();
+
+    if (isDefaultExec) {
+      inFlightList = work.finally(() => {
+        inFlightList = null;
+      });
+      return inFlightList;
+    }
+    return work;
   }
 
   async function invokeAction(

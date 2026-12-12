@@ -455,7 +455,9 @@
       if (!prim) return;
       activePrimitive = prim;
       activeTitleEl.textContent = prim.title || prim.id;
-      substrateBadgeEl.textContent = prim.substrate || "Custom Element";
+      const substrateLabel = prim.substrate || "Custom Element";
+      substrateBadgeEl.textContent = substrateLabel;
+      substrateBadgeEl.title = substrateLabel;
       activeDescEl.textContent = prim.description || "";
       proposedSyntaxEl.textContent = prim.proposedSyntax || "";
       limitationsEl.textContent = prim.limitations || "Uses Chrome web platform APIs rather than C++ Blink internals.";

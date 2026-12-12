@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createActivityBus } from "./activity-bus.js";
-import { buildAllHelpers } from "./build-helpers.js";
+import { buildAllHelpersAsync } from "./build-helpers.js";
 import { launchSpecBrowser } from "./cdp-harness.js";
 import {
   formatDemoList,
@@ -32,6 +32,13 @@ function normalizeGoogleApiOption(raw) {
   return null;
 }
 
+const VALID_REASONING_OPTIONS = new Set(["auto", "none", "minimal", "low", "medium", "high"]);
+
+function normalizeReasoningOption(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  return VALID_REASONING_OPTIONS.has(s) ? s : null;
+}
+
 export function parseArgs(argv, env = process.env) {
   const autoGrantEnv = env.SPEC_AUTO_GRANT === "1";
   const allowHostEnv = env.SPEC_ALLOW_HOST_SYNTHESIS === "1";
@@ -54,6 +61,7 @@ export function parseArgs(argv, env = process.env) {
     provider: undefined,
     model: undefined,
     googleApi: undefined,
+    reasoning: undefined,
     port: 0,
     demo: "index",
     targetUrl: undefined,
@@ -141,6 +149,20 @@ export function parseArgs(argv, env = process.env) {
             opts.errors.push(`Invalid --google-api value '${googleApiVal.value}': expected 'interactions' or 'generateContent'`);
           } else {
             opts.googleApi = normalized;
+          }
+        }
+        continue;
+      }
+      const reasoningVal = takeValue("--reasoning");
+      if (reasoningVal) {
+        if (reasoningVal.ok) {
+          const normalized = normalizeReasoningOption(reasoningVal.value);
+          if (!normalized) {
+            opts.errors.push(
+              `Invalid --reasoning value '${reasoningVal.value}': expected auto, none, minimal, low, medium, or high`,
+            );
+          } else {
+            opts.reasoning = normalized;
           }
         }
         continue;
@@ -255,6 +277,7 @@ export async function main() {
     provider: opts.provider,
     model: opts.model,
     googleApi: opts.googleApi,
+    reasoning: opts.reasoning,
     mock: opts.mock,
     useCache: opts.useCache,
   };
@@ -268,6 +291,7 @@ export async function main() {
       }
       if (Object.prototype.hasOwnProperty.call(patch, "model")) state.model = patch.model || undefined;
       if (Object.prototype.hasOwnProperty.call(patch, "googleApi")) state.googleApi = patch.googleApi || undefined;
+      if (Object.prototype.hasOwnProperty.call(patch, "reasoning")) state.reasoning = patch.reasoning || undefined;
       if (Object.prototype.hasOwnProperty.call(patch, "mock")) state.mock = Boolean(patch.mock);
       if (Object.prototype.hasOwnProperty.call(patch, "useCache")) state.useCache = Boolean(patch.useCache);
       return { ...state };
@@ -302,7 +326,7 @@ export async function main() {
     console.log(`[spec-runtime] Origin Trial target: ${initialTargetOrigin} (${initialTargetUrl})`);
   }
 
-  const helperBuilds = buildAllHelpers();
+  const helperBuilds = await buildAllHelpersAsync();
   for (const h of helperBuilds) {
     console.log(h.ok ? `[spec-runtime] helper ${h.name} ready` : `[spec-runtime] helper ${h.name}: ${h.reason}`);
   }

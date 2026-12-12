@@ -16,10 +16,19 @@ import {
 } from "../src/idl-studio.js";
 import { TransportRouter } from "../src/transports/index.js";
 import {
+  EAGER_SYNTH_PAGES as NAV_EAGER_SYNTH_PAGES,
+  NAV_GROUPS,
+  PAGE_FLOW_META,
+  normalizePath as navNormalizePath,
+  resolveRoute as navResolveRoute,
+} from "../demos/workbench-nav.js";
+import {
   EAGER_SYNTH_PAGES,
   SSR_NAV_GROUPS,
   SSR_PAGE_FLOW_META,
+  normalizePath,
   renderWorkbenchSsrHtml,
+  resolveRoute,
 } from "../src/workbench-ssr.js";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -93,29 +102,21 @@ test("draftWebIdlFromDescription drafts valid WebIDL templates across built-in, 
   }
 });
 
-test("SSR navigation catalog and eager-page table stay synced with demos/workbench.js", () => {
+test("SSR navigation catalog and eager-page table share a single source with demos/workbench.js", () => {
   const workbenchJs = fs.readFileSync(path.join(DEMOS_DIR, "workbench.js"), "utf8");
-  const navMatch = /export const NAV_GROUPS = (\[[\s\S]*?\n\]);/.exec(workbenchJs);
-  assert.ok(navMatch && navMatch[1], "workbench.js must export NAV_GROUPS");
-  const clientNavGroups = JSON.parse(JSON.stringify(vm.runInNewContext(`(${navMatch[1]})`)));
+  assert.match(workbenchJs, /from\s+["']\/workbench-nav\.js["']/);
+  assert.match(workbenchJs, /export\s*\{[^}]*\bNAV_GROUPS\b[^}]*\}/);
 
-  const flattenRoutes = (groups) =>
-    groups.flatMap((g) =>
-      g.items.flatMap((it) => [it.href, ...(it.variants ? it.variants.map((v) => v.href) : [])]),
-    );
+  assert.strictEqual(SSR_NAV_GROUPS, NAV_GROUPS);
+  assert.strictEqual(SSR_PAGE_FLOW_META, PAGE_FLOW_META);
+  assert.strictEqual(EAGER_SYNTH_PAGES, NAV_EAGER_SYNTH_PAGES);
+  assert.strictEqual(normalizePath, navNormalizePath);
+  assert.strictEqual(resolveRoute, navResolveRoute);
 
-  assert.deepEqual(flattenRoutes(SSR_NAV_GROUPS), flattenRoutes(clientNavGroups));
-  assert.equal(SSR_NAV_GROUPS.length, clientNavGroups.length);
-
-  const flowMatch = /const PAGE_FLOW_META = (\{[\s\S]*?\n\});/.exec(workbenchJs);
-  assert.ok(flowMatch && flowMatch[1], "workbench.js must define PAGE_FLOW_META");
-  const clientFlowMeta = JSON.parse(JSON.stringify(vm.runInNewContext(`(${flowMatch[1]})`)));
-  assert.deepEqual(Object.keys(SSR_PAGE_FLOW_META).sort(), Object.keys(clientFlowMeta).sort());
-
-  const eagerMatch = /const EAGER_SYNTH_PAGES = new Set\((\[[\s\S]*?\])\);/.exec(workbenchJs);
-  assert.ok(eagerMatch && eagerMatch[1], "workbench.js must define EAGER_SYNTH_PAGES");
-  const clientEager = JSON.parse(JSON.stringify(vm.runInNewContext(`(${eagerMatch[1]})`)));
-  assert.deepEqual([...EAGER_SYNTH_PAGES].sort(), [...clientEager].sort());
+  assert.ok(NAV_GROUPS.length >= 4);
+  assert.equal(resolveRoute("/index.html").path, "/");
+  assert.equal(resolveRoute("/heart-rate-prose.html").variant?.label, "Prose");
+  assert.ok(EAGER_SYNTH_PAGES.has("/app-reader.html"));
 });
 
 test("renderWorkbenchSsrHtml populates chrome, theme script, render expectation, and deep-linked tabs", () => {
@@ -284,8 +285,8 @@ test("HTTP integration: /api/idl-draft -> /api/idl-specs synthesis, SSR pages, E
   }
 });
 
-test("idl-studio.html, workbench.js, and workbench-ssr.js have zero DOM sinks and valid JS syntax", () => {
-  for (const fname of ["idl-studio.html", "workbench.js"]) {
+test("idl-studio.html, workbench.js, workbench-nav.js, and workbench-ssr.js have zero DOM sinks and valid JS syntax", () => {
+  for (const fname of ["idl-studio.html", "workbench.js", "workbench-nav.js"]) {
     const content = fs.readFileSync(path.join(DEMOS_DIR, fname), "utf8");
     assert.equal(FORBIDDEN_DOM_SINK_RE.test(content), false, `${fname} must contain zero forbidden DOM sinks`);
   }
