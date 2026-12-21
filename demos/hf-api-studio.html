@@ -171,29 +171,27 @@
                   </div>
                   <div class="hf-selected-right">
                     <span class="badge" id="hf-design-status">Ready</span>
+                    <button type="button" class="wb-btn-sm" id="btn-hf-toggle-options" aria-expanded="false" aria-controls="hf-options-body">Options</button>
                   </div>
                 </div>
 
-                <details class="hf-options-details" id="hf-options-details">
-                  <summary>Options &middot; mount, custom goal &amp; manual repo</summary>
-                  <div class="hf-options-body">
-                    <label class="hf-opt-field">
-                      <span>Repo ID / URL</span>
-                      <div class="hf-inspect-row">
-                        <input type="text" id="hf-model-input" value="Xenova/all-MiniLM-L6-v2" placeholder="owner/model or https://huggingface.co/..." autocomplete="off" spellcheck="false">
-                        <button type="button" class="wb-btn-sm" id="btn-hf-inspect">Inspect</button>
-                      </div>
-                    </label>
-                    <label class="hf-opt-field">
-                      <span>Mount target</span>
-                      <input type="text" id="hf-mount-input" placeholder="navigator.ai.embedder" spellcheck="false">
-                    </label>
-                    <label class="hf-opt-field hf-opt-wide">
-                      <span>Custom API goal (optional)</span>
-                      <input type="text" id="hf-goal-input" placeholder="e.g. Add batching helper or strict AbortSignal timeout cleanup" spellcheck="false">
-                    </label>
-                  </div>
-                </details>
+                <div class="hf-options-body" id="hf-options-body" hidden>
+                  <label class="hf-opt-field">
+                    <span>Repo ID / URL</span>
+                    <div class="hf-inspect-row">
+                      <input type="text" id="hf-model-input" value="Xenova/all-MiniLM-L6-v2" placeholder="owner/model or https://huggingface.co/..." autocomplete="off" spellcheck="false">
+                      <button type="button" class="wb-btn-sm" id="btn-hf-inspect">Inspect</button>
+                    </div>
+                  </label>
+                  <label class="hf-opt-field">
+                    <span>Mount target</span>
+                    <input type="text" id="hf-mount-input" placeholder="navigator.ai.embedder" spellcheck="false">
+                  </label>
+                  <label class="hf-opt-field hf-opt-wide">
+                    <span>Custom API goal (optional)</span>
+                    <input type="text" id="hf-goal-input" placeholder="e.g. Add batching helper or strict AbortSignal timeout cleanup" spellcheck="false">
+                  </label>
+                </div>
               </div>
 
               <div id="hf-build-progress" class="hf-build-progress" role="status" aria-live="polite" hidden>
@@ -213,12 +211,16 @@
 
               <!-- Workspace Tabs Bar -->
               <div class="hf-workspace-tabs-bar">
-                <div class="hf-scope-tabs" role="tablist" aria-label="Workspace view">
-                  <button type="button" role="tab" class="hf-scope-btn hf-ws-tab" data-ws-tab="demo" aria-selected="true">Live Demo</button>
-                  <button type="button" role="tab" class="hf-scope-btn hf-ws-tab" data-ws-tab="code" aria-selected="false">WebIDL &amp; Kernel</button>
-                  <button type="button" role="tab" class="hf-scope-btn hf-ws-tab" data-ws-tab="details" aria-selected="false">Model Details</button>
+                <div class="hf-tabs-left">
+                  <button type="button" class="wb-btn-sm" id="btn-hf-toggle-finder" aria-pressed="false" title="Hide model list for full-width workspace">Hide Models</button>
+                  <div class="hf-scope-tabs" role="tablist" aria-label="Workspace view">
+                    <button type="button" role="tab" class="hf-scope-btn hf-ws-tab" data-ws-tab="demo" aria-selected="true">Live Demo</button>
+                    <button type="button" role="tab" class="hf-scope-btn hf-ws-tab" data-ws-tab="code" aria-selected="false">WebIDL &amp; Kernel</button>
+                    <button type="button" role="tab" class="hf-scope-btn hf-ws-tab" data-ws-tab="details" aria-selected="false">Model Details</button>
+                  </div>
                 </div>
                 <div class="studio-actions">
+                  <button type="button" class="wb-btn-sm" id="btn-hf-expand-demo" disabled title="Expand live demo full-viewport">Expand</button>
                   <button type="button" class="wb-btn-sm" id="btn-hf-rerun" disabled>Reset Demo</button>
                   <a class="pill-link" id="hf-open-studio-link" href="/idl-studio.html" data-wb-nav="true">Studio -&gt;</a>
                   <a class="pill-link" id="hf-open-dx-link" href="/spec-labs.html?tab=devrel" data-wb-nav="true">DX Audit -&gt;</a>
@@ -288,6 +290,17 @@
       </div>
     </div>
   </div>
+
+  <dialog id="hf-preview-dialog" class="build-preview-dialog" aria-labelledby="hf-dialog-title">
+    <div class="build-dialog-head">
+      <h2 id="hf-dialog-title" class="build-dialog-title">Live Model Demo</h2>
+      <div class="studio-actions">
+        <button type="button" class="wb-btn-sm" id="btn-hf-dialog-reset">Reset</button>
+        <button type="button" class="wb-btn-sm" id="btn-hf-dialog-close">Close</button>
+      </div>
+    </div>
+    <iframe id="hf-dialog-frame" class="build-dialog-frame" title="Expanded Hugging Face Web API live demo"></iframe>
+  </dialog>
 
   <script type="module">
     import { buildIdePreviewSrcdoc } from "/ide-runtime.js";
@@ -418,6 +431,15 @@
       code: document.getElementById("hf-ws-code"),
       details: document.getElementById("hf-ws-details"),
     };
+    const btnToggleOptions = document.getElementById("btn-hf-toggle-options");
+    const optionsBodyEl = document.getElementById("hf-options-body");
+    const btnToggleFinder = document.getElementById("btn-hf-toggle-finder");
+    const btnExpandDemo = document.getElementById("btn-hf-expand-demo");
+    const previewDialog = document.getElementById("hf-preview-dialog");
+    const dialogTitleEl = document.getElementById("hf-dialog-title");
+    const dialogFrame = document.getElementById("hf-dialog-frame");
+    const btnDialogReset = document.getElementById("btn-hf-dialog-reset");
+    const btnDialogClose = document.getElementById("btn-hf-dialog-close");
     const btnRerun = document.getElementById("btn-hf-rerun");
     const openStudioLink = document.getElementById("hf-open-studio-link");
     const openDxLink = document.getElementById("hf-open-dx-link");
@@ -1093,7 +1115,7 @@
         ":root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif}",
         "body{margin:0;padding:16px;background:transparent;color:#1b1d21;font-size:14px;line-height:1.45}",
         "@media(prefers-color-scheme:dark){body{color:#e6e8ec}}",
-        ".lab{display:flex;flex-direction:column;gap:12px;max-width:860px}",
+        ".lab{display:flex;flex-direction:column;gap:12px;max-width:100%}",
         ".lab-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:10px;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent)}",
         ".lab-title{font-weight:650;font-size:15px}",
         ".lab-meta{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;opacity:.72}",
@@ -1342,26 +1364,36 @@
       return { html, css, js };
     }
 
-    function runPreviewDemo(demoObj, mountPath) {
-      if (!demoObj) return;
-      currentDemoSpec = { demo: demoObj, mountPath };
-      btnRerun.disabled = false;
-      demoRunSeq += 1;
-      demoLogs = [];
-      setConsoleText(`Mounted ${mountPath} — ready for real model execution.`);
-      demoPreviewFrame.srcdoc = buildIdePreviewSrcdoc({
+    function buildDemoSrcdoc(demoObj, mountPath, runId) {
+      return buildIdePreviewSrcdoc({
         html: demoObj.html || "",
         css: demoObj.css || "",
         js: demoObj.js || "",
         autoProxy: false,
-        runId: demoRunSeq,
+        runId,
         mountPath,
         channel: "wb-hf-demo",
       });
     }
 
+    function runPreviewDemo(demoObj, mountPath) {
+      if (!demoObj) return;
+      currentDemoSpec = { demo: demoObj, mountPath };
+      btnRerun.disabled = false;
+      btnExpandDemo.disabled = false;
+      demoRunSeq += 1;
+      demoLogs = [];
+      setConsoleText(`Mounted ${mountPath} — ready for real model execution.`);
+      const srcdoc = buildDemoSrcdoc(demoObj, mountPath, demoRunSeq);
+      demoPreviewFrame.srcdoc = srcdoc;
+      if (previewDialog?.open) {
+        dialogTitleEl.textContent = `${currentModel?.hfId || mountPath} — ${runtimeModeSel.value}`;
+        dialogFrame.srcdoc = srcdoc;
+      }
+    }
+
     window.addEventListener("message", (ev) => {
-      if (ev.source !== demoPreviewFrame.contentWindow) return;
+      if (ev.source !== demoPreviewFrame.contentWindow && ev.source !== dialogFrame?.contentWindow) return;
       const msg = ev.data;
       if (!msg || msg.channel !== "wb-hf-demo" || msg.runId !== demoRunSeq) return;
       if (msg.type === "console") {
@@ -1646,6 +1678,33 @@
       }
     });
     btnDesign.addEventListener("click", () => designAndRunApi({ triggerBtn: btnDesign }));
+    btnToggleOptions.addEventListener("click", () => {
+      const nextOpen = optionsBodyEl.hidden;
+      optionsBodyEl.hidden = !nextOpen;
+      btnToggleOptions.setAttribute("aria-expanded", String(nextOpen));
+    });
+    btnToggleFinder.addEventListener("click", () => {
+      const collapsed = studioWorkspaceEl.classList.toggle("is-finder-collapsed");
+      btnToggleFinder.setAttribute("aria-pressed", String(collapsed));
+      btnToggleFinder.textContent = collapsed ? "Show Models" : "Hide Models";
+    });
+    btnExpandDemo.addEventListener("click", () => {
+      if (!currentDemoSpec || !previewDialog) return;
+      dialogTitleEl.textContent = `${currentModel?.hfId || currentDemoSpec.mountPath} — ${runtimeModeSel.value}`;
+      dialogFrame.srcdoc = buildDemoSrcdoc(currentDemoSpec.demo, currentDemoSpec.mountPath, demoRunSeq);
+      previewDialog.showModal();
+    });
+    btnDialogReset.addEventListener("click", () => {
+      if (!currentDemoSpec) return;
+      demoRunSeq += 1;
+      const srcdoc = buildDemoSrcdoc(currentDemoSpec.demo, currentDemoSpec.mountPath, demoRunSeq);
+      demoPreviewFrame.srcdoc = srcdoc;
+      dialogFrame.srcdoc = srcdoc;
+    });
+    btnDialogClose.addEventListener("click", () => previewDialog?.close());
+    previewDialog?.addEventListener("close", () => {
+      dialogFrame.srcdoc = "";
+    });
     btnRerun.addEventListener("click", () => {
       if (currentDemoSpec) runPreviewDemo(currentDemoSpec.demo, currentDemoSpec.mountPath);
     });
