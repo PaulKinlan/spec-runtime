@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { planApiBindingMock } from "./api-discovery.js";
 import { DEFAULT_ARTIFACTS_DIR, getCachedArtifact, putCachedArtifact } from "./cache.js";
+import { formatHostEnvironmentForPrompt, probeHostEnvironment } from "./host-environment.js";
 import {
   createModelInstance,
   resolveProvider,
@@ -2605,7 +2606,15 @@ export async function synthesizeCustomIdl(
     }
 
     job?.stage("install", `Prepared verified WebIDL shim for ${mount} (${transportLabel})`);
-    job?.complete({ status: "complete", cached, code, provenance });
+    job?.complete({
+      status: "complete",
+      cached,
+      code,
+      provenance,
+      message: cached
+        ? `Loaded cached WebIDL shim for ${mount}`
+        : `Verified & ready: ${mount} (${transportLabel})`,
+    });
 
     return {
       spec: updatedRecord,
@@ -2914,6 +2923,8 @@ export async function draftWebIdlFromDescription({
         .map((t) => `- ${t.name}: ${t.description || ""} (methods: ${(t.methods || []).map((m) => m.name).join(", ") || "none"})`)
         .join("\n");
       const model = createModelInstance(providerInfo, env);
+      let seenReasoning = false;
+      let seenText = false;
       const rawText = await streamModelText({
         model,
         instructions: [
@@ -2925,6 +2936,9 @@ export async function draftWebIdlFromDescription({
           "  notes (concise implementation notes), sampleTest (2-4 JS lines testing the mount),",
           "  rationale (1 sentence explaining API + transport choice),",
           "  needsNewHostTransport (boolean), suggestedHostIdea (string, empty if not needed).",
+          "  Set needsNewHostTransport=true whenever the capability relies on host OS state, local XDG/config files, discovered distro/user CLIs, or native commands not already covered by the Registered host transports catalog (never fake OS/CLI access with pure-js).",
+          "Live host environment:",
+          formatHostEnvironmentForPrompt(probeHostEnvironment()),
           "Registered host transports:",
           catalogSummary || "(none — use pure-js unless suggesting a new host transport)",
         ].join("\n"),
@@ -2934,9 +2948,23 @@ export async function draftWebIdlFromDescription({
             content: `Description: ${cleanPrompt}\nRequested transport hint: ${transportHint || "auto"}`,
           },
         ],
-        onTextDelta: (chunk) => job?.codeDelta(chunk, 1),
+        onReasoningDelta: (chunk) => {
+          if (!seenReasoning && chunk) {
+            seenReasoning = true;
+            job?.stage("reasoning", `${providerInfo.model} reasoning through API design...`);
+          }
+          job?.reasoningDelta(chunk, 1);
+        },
+        onTextDelta: (chunk) => {
+          if (!seenText && chunk) {
+            seenText = true;
+            job?.stage("streaming", `Streaming WebIDL draft from ${providerInfo.model}...`);
+          }
+          job?.codeDelta(chunk, 1);
+        },
       });
 
+      job?.stage("verify", "Validating drafted WebIDL contract...");
       const parsed = JSON.parse(stripCodeFences(rawText));
       if (parsed && typeof parsed === "object" && typeof parsed.idl === "string") {
         const candidateSlug = normalizeDraftSlug(parsed.slug, keywords);
@@ -2976,10 +3004,63 @@ export async function draftWebIdlFromDescription({
           };
         }
       }
-      job?.complete({ status: "complete", cached: false });
+      if (rawDraft) {
+        job?.plan({
+          status: rawDraft.needsNewHostTransport
+            ? "needs-host-transport"
+            : rawDraft.transport === "pure-js"
+              ? "pure-js"
+              : "matched",
+          matchedTransports:
+            rawDraft.transport && rawDraft.transport !== "pure-js" && rawDraft.transport !== "auto"
+              ? [rawDraft.transport]
+              : [],
+          rationale: rawDraft.rationale || "",
+        });
+        job?.complete({
+          status: "complete",
+          cached: false,
+          message: `Drafted ${rawDraft.mount} (${rawDraft.needsNewHostTransport ? "needs new host-* transport" : rawDraft.transport})`,
+        });
+      } else {
+        rawDraft = draftMockWebIdlFromDescription(cleanPrompt, transportHint, transportSchemas);
+        job?.plan({
+          status: rawDraft.needsNewHostTransport
+            ? "needs-host-transport"
+            : rawDraft.transport === "pure-js"
+              ? "pure-js"
+              : "matched",
+          matchedTransports:
+            rawDraft.transport && rawDraft.transport !== "pure-js" && rawDraft.transport !== "auto"
+              ? [rawDraft.transport]
+              : [],
+          rationale: rawDraft.rationale || "",
+        });
+        job?.complete({
+          status: "complete",
+          cached: true,
+          message: "Drafted fallback WebIDL template",
+        });
+      }
     } catch {
-      rawDraft = null;
-      job?.complete({ status: "complete", cached: true });
+      rawDraft = draftMockWebIdlFromDescription(cleanPrompt, transportHint, transportSchemas);
+      job?.plan({
+        status: rawDraft.needsNewHostTransport
+          ? "needs-host-transport"
+          : rawDraft.transport === "pure-js"
+            ? "pure-js"
+            : "matched",
+        matchedTransports:
+          rawDraft.transport && rawDraft.transport !== "pure-js" && rawDraft.transport !== "auto"
+            ? [rawDraft.transport]
+            : [],
+        rationale: rawDraft.rationale || "",
+      });
+      job?.complete({
+        status: "complete",
+        cached: true,
+        message: "Drafted fallback WebIDL template",
+      });
     }
   }
 

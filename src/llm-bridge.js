@@ -9,8 +9,8 @@ import { synthesizeMock, synthesizePureSoftwareMock } from "./mocks/llm-shim-moc
 export { synthesizeMock, synthesizePureSoftwareMock };
 
 const DEFAULT_LLM_TIMEOUT_MS = 90_000;
-const MINIMAL_REASONING_MODELS_RE = /^gemini-(?:3\.5-flash|3\.6-flash|3\.5-flash-lite|nano-banana)/i;
-const GOOGLE_LEVEL_REASONING_RE = /^gemini-(?:4-|3\.[5-9]|3-)/i;
+const MINIMAL_REASONING_MODELS_RE = /^gemini-(?:helium|3\.5-flash|3\.6-flash|3\.5-flash-lite|nano-banana)/i;
+const GOOGLE_LEVEL_REASONING_RE = /^gemini-(?:helium|4-|3\.[5-9]|3-)/i;
 const VALID_REASONING_LEVELS = new Set(["none", "minimal", "low", "medium", "high", "xhigh"]);
 const providerReasoningMap = new WeakMap();
 const modelReasoningMap = new WeakMap();
@@ -123,39 +123,40 @@ export async function streamModelText({
 export const MODEL_CATALOG = {
   google: {
     label: "Google Gemini",
-    defaultModel: "gemini-4-hydrogen",
+    defaultModel: "gemini-helium",
     defaultGoogleApi: "interactions",
     envKeys: ["GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
     models: [
-      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (Default: fast coding & agentic)", alias: "hydrogen" },
+      { id: "gemini-helium", label: "Gemini Helium (Default: fast coding, parallel agents & low latency)", alias: "helium" },
       { id: "gemini-4-carbon", label: "Gemini 4 Carbon (Frontier reasoning & architecture)", alias: "carbon" },
+      { id: "gemini-4-neon", label: "Gemini 4 Neon (Deep planning & long-spec analysis)", alias: "neon" },
       { id: "gemini-4-argon", label: "Gemini 4 Argon (Heavy coding & formal logic)", alias: "argon" },
-      { id: "gemini-4-neon", label: "Gemini 4 Neon (Deep long-spec analysis)", alias: "neon" },
+      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (Previous workhorse, succeeded by Helium)", alias: "hydrogen" },
       { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (Speed-first workhorse)", alias: "3.8-flash" },
       { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (Ultra-low latency & free tier)", alias: "flash-lite" },
     ],
   },
   anthropic: {
     label: "Anthropic Claude",
-    defaultModel: "claude-sonnet-5-5",
+    defaultModel: "claude-sonnet-5-6",
     envKeys: ["ANTHROPIC_API_KEY"],
     models: [
-      { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (Default: fast coding)", alias: "sonnet" },
-      { id: "claude-opus-5-5", label: "Claude Opus 5.5 (Frontier coding & agents)", alias: "opus" },
+      { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6 (Default: fast coding & balanced)", alias: "sonnet" },
+      { id: "claude-opus-5-6", label: "Claude Opus 5.6 (Frontier coding & agents)", alias: "opus" },
       { id: "claude-fable-5-2", label: "Claude Fable 5.2 (Long-horizon reasoning)", alias: "fable" },
       { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (Low-latency utility)", alias: "haiku" },
     ],
   },
   openai: {
     label: "OpenAI",
-    defaultModel: "gpt-6.1-sol",
+    defaultModel: "gpt-6.2-sol",
     envKeys: ["OPENAI_API_KEY"],
     models: [
-      { id: "gpt-6.1-sol", label: "GPT-6.1 Sol (Default: balanced coding & agents)", alias: "sol" },
-      { id: "gpt-6-astra", label: "GPT-6 Astra (Frontier reasoning & code)", alias: "astra" },
+      { id: "gpt-6.2-sol", label: "GPT-6.2 Sol (Default: balanced coding & agents)", alias: "sol" },
+      { id: "gpt-6.3-astra", label: "GPT-6.3 Astra (Frontier reasoning, code & multimodal)", alias: "astra" },
       { id: "gpt-6.1-terra", label: "GPT-6.1 Terra (Fast general & computer use)", alias: "terra" },
       { id: "gpt-6-luna", label: "GPT-6 Luna (High-throughput / low cost)", alias: "luna" },
-      { id: "gpt-6-sol", label: "GPT-6 Sol (Previous Sol snapshot)", alias: "gpt-6-sol" },
+      { id: "gpt-6.1-sol", label: "GPT-6.1 Sol (Previous Sol snapshot)", alias: "gpt-6.1-sol" },
     ],
   },
   groq: {

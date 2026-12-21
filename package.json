@@ -35,9 +35,9 @@
     "demo:mock": "node src/cli.js --chrome-for-testing --port=4174 --mock --auto-grant --allow-host-synthesis --open-workbench --target-url=https://spec-runtime-standalone.kinlan-test.workers.dev/ --allow-origin=https://spec-runtime-standalone.kinlan-test.workers.dev --allow-origin=http://127.0.0.1:4173",
     "demo:local": "node src/cli.js --chrome-for-testing --port=4174 --auto-grant --allow-host-synthesis --open-workbench --target-url=http://127.0.0.1:4173/ --allow-origin=http://127.0.0.1:4173",
     "demo:workbench": "node src/cli.js --chrome-for-testing --port=4174 --auto-grant --allow-host-synthesis --open-workbench",
-    "start": "node src/cli.js",
+    "start": "node src/cli.js --allow-host-synthesis",
     "start:mock": "node src/cli.js --mock",
-    "start:auto": "node src/cli.js --auto-grant",
+    "start:auto": "node src/cli.js --auto-grant --allow-host-synthesis",
     "start:auto-host": "node src/cli.js --mock --auto-grant --allow-host-synthesis",
     "serve:standalone": "node src/standalone-server.js",
     "deploy:standalone": "npx wrangler deploy --config wrangler.standalone.jsonc",
@@ -48,11 +48,11 @@
     "build-helpers": "node src/build-helpers.js"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.105",
-    "@ai-sdk/google": "^4.0.121",
-    "@ai-sdk/groq": "^4.0.84",
-    "@ai-sdk/openai": "^4.0.118",
-    "ai": "^7.0.173",
+    "@ai-sdk/anthropic": "^4.0.127",
+    "@ai-sdk/google": "^4.0.148",
+    "@ai-sdk/groq": "^4.0.101",
+    "@ai-sdk/openai": "^4.0.143",
+    "ai": "^7.1.17",
     "parse5": "^8.0.1",
     "puppeteer-core": "^26.1.0"
   }

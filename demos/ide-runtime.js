@@ -277,11 +277,14 @@ export function buildIdePreviewSrcdoc({
   runId = 1,
   mountPath = "",
   channel = "wb-ide",
+  theme = "",
 } = {}) {
   const safeCss = escapeTagClose(css, "style");
   const safeJs = escapeTagClose(JSON.stringify(js || ""), "script");
   const safeChannel = JSON.stringify(String(channel || "wb-ide"));
   const safeMountPath = JSON.stringify(String(mountPath || ""));
+  const cleanTheme = theme === "light" || theme === "dark" ? theme : "";
+  const themeAttr = cleanTheme ? ` data-theme="${cleanTheme}"` : "";
   const openScript = "<" + "script>";
   const closeScript = "</" + "script>";
 
@@ -291,9 +294,19 @@ export function buildIdePreviewSrcdoc({
     `  const CHANNEL = ${safeChannel};`,
     `  const AUTO_PROXY = ${Boolean(autoProxy)};`,
     `  const MOUNT_PATH = ${safeMountPath};`,
+    "  const getHostWin = () => {",
+    "    try {",
+    "      if (window.parent && window.parent !== window) return window.parent;",
+    "    } catch {}",
+    "    try {",
+    "      if (window.opener && !window.opener.closed) return window.opener;",
+    "    } catch {}",
+    "    return null;",
+    "  };",
     "  const post = (payload) => {",
     "    try {",
-    "      window.parent.postMessage({ channel: CHANNEL, runId: RUN_ID, ...payload }, '*');",
+    "      const h = getHostWin();",
+    "      if (h) h.postMessage({ channel: CHANNEL, runId: RUN_ID, ...payload }, '*');",
     "    } catch {}",
     "  };",
     "  const fmt = (v) => {",
@@ -322,8 +335,8 @@ export function buildIdePreviewSrcdoc({
     "  let parentWin = null;",
     "  let parentNav = null;",
     "  try {",
-    "    parentWin = window.parent;",
-    "    parentNav = window.parent?.navigator || null;",
+    "    parentWin = getHostWin();",
+    "    parentNav = parentWin?.navigator || null;",
     "    if (parentWin?.api) forceDefine(window, 'api', parentWin.api);",
     "    if (parentWin?.__specRuntimeCall) forceDefine(window, '__specRuntimeCall', parentWin.__specRuntimeCall);",
     "    if (parentWin?.__specRuntimeSubscribe) forceDefine(window, '__specRuntimeSubscribe', parentWin.__specRuntimeSubscribe);",
@@ -394,7 +407,8 @@ export function buildIdePreviewSrcdoc({
     "  const proxiedNavigator = makeSafeProxy(navigator, parentNav, AUTO_PROXY, preferParentNavProp, false);",
     "  const postTelemetry = (evt) => {",
     "    try {",
-    "      window.parent.postMessage({ channel: 'wb-telemetry', event: evt }, '*');",
+    "      const h = getHostWin();",
+    "      if (h) h.postMessage({ channel: 'wb-telemetry', event: evt }, '*');",
     "    } catch {}",
     "  };",
     "  window.addEventListener('error', (ev) => {",
@@ -484,7 +498,8 @@ export function buildIdePreviewSrcdoc({
 
   return [
     "<!doctype html>",
-    '<html lang="en"><head><meta charset="utf-8">',
+    `<html lang="en"${themeAttr}><head><meta charset="utf-8">`,
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style>${previewSelectBaseCss}</style>`,
     `<style>${safeCss}</style>`,
     "</head><body>",

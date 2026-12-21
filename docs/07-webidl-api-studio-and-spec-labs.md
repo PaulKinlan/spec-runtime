@@ -58,7 +58,7 @@ flowchart TD
 2. **Multi-Model Differential Interop Detector & Independent Auto-WPT Generator (`src/interop-lab.js`):**
    - Generates Web Platform Tests (`testharness.js`) strictly from WebIDL, mount, notes, and transport schema—never showing implementation code to the test generator (`generateWptSuite`).
    - Synthesizes two independent implementations (Engine A and Engine B) and executes the identical WPT suite against both inside isolated `node:vm` sandboxes (`runWptSuiteAgainstShim`, `runDifferentialInterop`).
-   - Offline `--mock` mode contrasts a `mock-strict` profile (strict enum `TypeError`, pre-aborted `AbortSignal` `AbortError`, watcher deduplication) against a `mock-permissive` profile so spec ambiguities surface even without remote API keys. Live mode runs distinct models (for example `gemini-4-hydrogen` vs. `claude-sonnet-5-5`) to locate underspecified WebIDL error conditions.
+   - Offline `--mock` mode contrasts a `mock-strict` profile (strict enum `TypeError`, pre-aborted `AbortSignal` `AbortError`, watcher deduplication) against a `mock-permissive` profile so spec ambiguities surface even without remote API keys. Live mode runs distinct models (for example `gemini-helium` vs. `claude-sonnet-5-6`) to locate underspecified WebIDL error conditions.
 
 3. **API Ergonomics A/B Bake-Off (`src/ergonomics-lab.js`):**
    - Benchmarks two competing WebIDL designs against an identical developer task (`runErgonomicsBakeOff`), with built-in presets comparing `EventTarget` vs. callback `Observer` (`thermal-eventtarget-vs-observer`) and `AsyncIterator`/pull vs. `EventTarget` watch (`light-pull-vs-stream`).

@@ -4,7 +4,7 @@
 
 Spec Runtime is a local, runnable prototype that answers that question. It attaches a Chrome DevTools Protocol (CDP) proxy to Chrome / Chrome for Testing, intercepts HTML responses, synthesizes missing Web APIs using an LLM (or a deterministic offline verifier), smoke-tests the generated JavaScript in Node before injection, and bridges privileged hardware/OS calls through narrow, pre-audited Node host transports.
 
-Inspired by [How Might a Browser Be Developed?](https://aifoc.us/how-might-a-browser-be-developed/) and powered by **Vercel AI SDK 7** (`ai@^7.0.173`).
+Inspired by [How Might a Browser Be Developed?](https://aifoc.us/how-might-a-browser-be-developed/) and powered by **Vercel AI SDK 7** (`ai@^7.1.17`).
 
 ---
 
@@ -141,9 +141,9 @@ With `--allow-host-synthesis`, you can also draft, statically audit, 3-OS dry-ru
 
 Switch providers via `--provider`, `--model`, `--reasoning=<auto|none|minimal|low|medium|high>`, environment variables, or the live browser switcher (with **Fast / Balanced / Deep** speed presets):
 
-- **Google Gemini (`GEMINI_API_KEY` / `GOOGLE_GENERATIVE_AI_API_KEY`):** default `gemini-4-hydrogen` (`hydrogen`), plus `gemini-4-carbon` (`carbon`), `gemini-4-argon` (`argon`), `gemini-4-neon` (`neon`), `gemini-3.8-flash`, `gemini-3.5-flash-lite` (`flash-lite`). Uses `@ai-sdk/google` `.interactions(...)` by default (`--google-api=generateContent` overrides).
-- **Anthropic (`ANTHROPIC_API_KEY`):** default `claude-sonnet-5-5` (`sonnet`), plus `claude-opus-5-5` (`opus`), `claude-fable-5-2` (`fable`), `claude-haiku-5-5` (`haiku`).
-- **OpenAI (`OPENAI_API_KEY`):** default `gpt-6.1-sol` (`sol`), plus `gpt-6-astra` (`astra`), `gpt-6.1-terra` (`terra`), `gpt-6-luna` (`luna`).
+- **Google Gemini (`GEMINI_API_KEY` / `GOOGLE_GENERATIVE_AI_API_KEY`):** default `gemini-helium` (`helium`), plus `gemini-4-carbon` (`carbon`), `gemini-4-neon` (`neon`), `gemini-4-argon` (`argon`), `gemini-4-hydrogen` (`hydrogen`), `gemini-3.8-flash`, `gemini-3.5-flash-lite` (`flash-lite`). Uses `@ai-sdk/google` `.interactions(...)` by default (`--google-api=generateContent` overrides).
+- **Anthropic (`ANTHROPIC_API_KEY`):** default `claude-sonnet-5-6` (`sonnet`), plus `claude-opus-5-6` (`opus`), `claude-fable-5-2` (`fable`), `claude-haiku-5-5` (`haiku`).
+- **OpenAI (`OPENAI_API_KEY`):** default `gpt-6.2-sol` (`sol`), plus `gpt-6.3-astra` (`astra`), `gpt-6.1-terra` (`terra`), `gpt-6-luna` (`luna`), `gpt-6.1-sol`.
 - **Groq (`GROQ_API_KEY`):** default `openai/gpt-oss-120b`, plus `openai/gpt-oss-20b`, `qwen/qwen3-32b`, `meta-llama/llama-4-maverick-17b-128e-instruct`, `llama-3.3-70b-versatile`.
 - **Ollama (`OLLAMA_BASE_URL`):** default `qwen3-coder:latest`.
 - **Offline Mock (`--mock` or no API key):** deterministic verifier-backed synthesizer for every built-in demo.

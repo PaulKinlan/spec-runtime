@@ -86,9 +86,14 @@ test("extractCapabilitySpecs fast-paths spec-less HTML and fetches multiple exte
 });
 
 test("resolveSynthesisReasoning picks fast attempt-1 levels, escalates on retry, and honors overrides", () => {
+  const helium = { provider: "google", model: "gemini-helium", googleApi: "interactions" };
   const hydrogen = { provider: "google", model: "gemini-4-hydrogen", googleApi: "interactions" };
   const flashLite = { provider: "google", model: "gemini-3.5-flash-lite", googleApi: "interactions" };
   const ollama = { provider: "ollama", model: "qwen3-coder:latest", googleApi: null };
+
+  assert.equal(resolveSynthesisReasoning(helium, { attempt: 1, task: "synthesize", env: {} }), "minimal");
+  assert.equal(resolveSynthesisReasoning(helium, { attempt: 2, task: "synthesize", env: {} }), "medium");
+  assert.equal(resolveSynthesisReasoning(helium, { attempt: 1, task: "plan", env: {} }), "minimal");
 
   assert.equal(resolveSynthesisReasoning(hydrogen, { attempt: 1, task: "synthesize", env: {} }), "low");
   assert.equal(resolveSynthesisReasoning(hydrogen, { attempt: 2, task: "synthesize", env: {} }), "medium");
@@ -117,6 +122,13 @@ test("resolveSynthesisReasoning picks fast attempt-1 levels, escalates on retry,
   );
   const modelFast = createModelInstance(resolvedFast, { GEMINI_API_KEY: "test-key" });
   assert.equal(inferDefaultReasoningForModel(modelFast, {}), "minimal");
+
+  const resolvedAutoHelium = resolveProvider(
+    { GEMINI_API_KEY: "test-key" },
+    { provider: "google", model: "gemini-helium", googleApi: "interactions", reasoning: "auto" },
+  );
+  const modelAutoHelium = createModelInstance(resolvedAutoHelium, { GEMINI_API_KEY: "test-key" });
+  assert.equal(inferDefaultReasoningForModel(modelAutoHelium, {}), "minimal");
 
   const resolvedAuto = resolveProvider(
     { GEMINI_API_KEY: "test-key" },

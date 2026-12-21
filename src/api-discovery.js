@@ -1,3 +1,4 @@
+import { formatHostEnvironmentForPrompt, probeHostEnvironment } from "./host-environment.js";
 import {
   createModelInstance,
   resolveProvider,
@@ -1479,6 +1480,9 @@ export async function discoverApi({ request, router, llmOptions = {}, env = proc
       "ONLY select transport names from the catalog below. NEVER invent new host transport names.",
       "If the call requests unbridged hardware or OS capabilities (e.g. USB, HID, filesystem, camera, microphone, shell, sockets), return status='unsupported'.",
       "Return ONLY valid compact JSON with keys: status ('matched'|'pure-js'|'unsupported'), path, matchedTransports (string[]), rationale, inferredWebIdl (string|null), returnShape (string|null), requiresUserActivation (boolean), missingCapability (string|null).",
+      "",
+      "Live Host Environment:",
+      formatHostEnvironmentForPrompt(probeHostEnvironment()),
       "",
       "Available Host Transports:",
       transportCatalog,

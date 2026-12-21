@@ -121,6 +121,86 @@ const STEP_LABELS = [
 
 const MICRO_STEP_LABELS = ["1.Parse", "2.Plan", "3.Stream", "4.Verify", "5.Mount"];
 
+const DEFAULT_PIPELINE = {
+  steps: STEP_LABELS,
+  microSteps: MICRO_STEP_LABELS,
+  stageToStep: STAGE_TO_STEP,
+  codeLabel: "Generated JavaScript",
+  doneVerb: "verified & mounted",
+};
+
+const JOB_PIPELINES = {
+  "idl-draft": {
+    steps: ["1. Analyze Prompt", "2. Draft WebIDL", "3. Validate Contract"],
+    microSteps: ["1.Prompt", "2.Draft", "3.Valid"],
+    stageToStep: {
+      parse: 0,
+      plan: 0,
+      "cache-check": 0,
+      "llm-connect": 1,
+      reasoning: 1,
+      streaming: 1,
+      verify: 2,
+      install: 2,
+      complete: 2,
+      refused: 2,
+      error: 1,
+    },
+    codeLabel: "Drafted WebIDL JSON",
+    doneVerb: "drafted",
+  },
+  "host-transport": {
+    steps: ["1. Context", "2. Synthesize", "3. Static Audit", "4. Verify 3-OS", "5. Save Draft"],
+    microSteps: ["1.Ctx", "2.Synth", "3.Audit", "4.3-OS", "5.Saved"],
+    stageToStep: {
+      parse: 0,
+      plan: 0,
+      "llm-connect": 1,
+      reasoning: 1,
+      streaming: 1,
+      audit: 2,
+      verify: 3,
+      install: 4,
+      complete: 4,
+      refused: 4,
+      error: 3,
+    },
+    codeLabel: "Synthesized Host Transport JS",
+    doneVerb: "verified (awaiting approval)",
+  },
+  "suite-formats": {
+    steps: ["1. Contract", "2. Generate Formats", "3. Validate"],
+    microSteps: ["1.Spec", "2.Formats", "3.Done"],
+    stageToStep: {
+      parse: 0,
+      plan: 0,
+      "llm-connect": 1,
+      reasoning: 1,
+      streaming: 1,
+      verify: 2,
+      install: 2,
+      complete: 2,
+      refused: 2,
+      error: 1,
+    },
+    codeLabel: "Generated Spec Formats JSON",
+    doneVerb: "formats generated",
+  },
+};
+
+function getJobPipeline(job) {
+  return (job?.kind && JOB_PIPELINES[job.kind]) || DEFAULT_PIPELINE;
+}
+
+function getStepPillClass(baseClass, { job, running, idx, activeIdx }) {
+  if (!job) return baseClass;
+  if (job.status === "error" && idx === activeIdx) return `${baseClass} is-error`;
+  if (job.status === "error") return idx < activeIdx ? `${baseClass} is-done` : baseClass;
+  if (running && idx === activeIdx) return `${baseClass} is-active`;
+  if (running ? idx < activeIdx : idx <= activeIdx) return `${baseClass} is-done`;
+  return baseClass;
+}
+
 function fmtElapsed(ms) {
   return `${(Math.max(0, Number(ms) || 0) / 1000).toFixed(1)}s`;
 }
@@ -393,24 +473,32 @@ function createLiveStreamView({ compact = false, includeRpcTimeline = false } = 
       statsBadge.hidden = true;
     }
 
-    const activeIdx = STAGE_TO_STEP[job.stage] ?? 0;
+    const pipeline = getJobPipeline(job);
+    const activeIdx = pipeline.stageToStep[job.stage] ?? 0;
     stepsRow.replaceChildren(
-      ...STEP_LABELS.map((label, idx) => {
-        let cls = "step-pill";
-        if (job.status === "error" && idx === activeIdx) cls += " is-error";
-        else if (running && idx === activeIdx) cls += " is-active";
-        else if (!running || idx < activeIdx || idx === activeIdx) cls += " is-done";
-        return el("span", { className: cls }, label);
-      }),
+      ...pipeline.steps.map((label, idx) =>
+        el("span", { className: getStepPillClass("step-pill", { job, running, idx, activeIdx }) }, label),
+      ),
     );
 
     stepMessage.textContent = job.message || "Ready.";
 
     if (job.plan) {
       const transports = job.plan.matchedTransports?.length ? job.plan.matchedTransports.join(" + ") : job.plan.status;
-      planBanner.textContent = `Binding Plan: [${transports}] — ${job.plan.rationale || ""}`;
+      const rationale = job.plan.rationale ? ` — ${job.plan.rationale}` : "";
+      planBanner.textContent = `Binding Plan: [${transports}]${rationale}`;
+    } else if (running) {
+      if (job.kind === "idl-draft") {
+        planBanner.textContent = `Target Transport Hint: ${job.transport || "auto"}`;
+      } else if (job.kind === "host-transport") {
+        planBanner.textContent = `Host Transport: synthesizing ${job.mount || job.transport || "bridge"}...`;
+      } else if (job.kind === "suite-formats") {
+        planBanner.textContent = "Spec Formats: generating variants...";
+      } else {
+        planBanner.textContent = "Binding Plan: planning transports...";
+      }
     } else {
-      planBanner.textContent = "Binding Plan: planning transports...";
+      planBanner.textContent = `Transport: ${job.transport || "auto"}`;
     }
 
     if (job.reasoningChars > 0) {
@@ -423,7 +511,7 @@ function createLiveStreamView({ compact = false, includeRpcTimeline = false } = 
     }
 
     streamHeader.hidden = false;
-    streamLabel.textContent = running ? "Streaming Generated JavaScript" : "Generated JavaScript";
+    streamLabel.textContent = running ? `Streaming ${pipeline.codeLabel}` : pipeline.codeLabel;
     streamPane.hidden = false;
     if (job.code) {
       streamCount.textContent = `(${lineCount} lines, ${job.codeChars} chars)`;
@@ -872,18 +960,18 @@ export function mountWorkbench(options = {}) {
   const SPEED_PRESETS = {
     google: {
       fast: { model: "gemini-3.5-flash-lite", googleApi: "generateContent", reasoning: "minimal" },
-      balanced: { model: "gemini-4-hydrogen", googleApi: "interactions", reasoning: "auto" },
+      balanced: { model: "gemini-helium", googleApi: "interactions", reasoning: "auto" },
       deep: { model: "gemini-4-carbon", googleApi: "interactions", reasoning: "high" },
     },
     anthropic: {
       fast: { model: "claude-haiku-5-5", reasoning: "low" },
-      balanced: { model: "claude-sonnet-5-5", reasoning: "auto" },
-      deep: { model: "claude-opus-5-5", reasoning: "high" },
+      balanced: { model: "claude-sonnet-5-6", reasoning: "auto" },
+      deep: { model: "claude-opus-5-6", reasoning: "high" },
     },
     openai: {
       fast: { model: "gpt-6-luna", reasoning: "low" },
-      balanced: { model: "gpt-6.1-sol", reasoning: "auto" },
-      deep: { model: "gpt-6-astra", reasoning: "high" },
+      balanced: { model: "gpt-6.2-sol", reasoning: "auto" },
+      deep: { model: "gpt-6.3-astra", reasoning: "high" },
     },
     groq: {
       fast: { model: "openai/gpt-oss-20b", reasoning: "low" },
@@ -2583,12 +2671,13 @@ export function mountWorkbench(options = {}) {
     statusStripEl.classList.toggle("is-running", Boolean(running || navigatingLabel));
     statusStripEl.classList.remove("is-consent");
 
+    const pipeline = getJobPipeline(job);
     if (navigatingLabel) {
       stripPill.textContent = "Navigating";
       stripPill.className = "badge warn";
       stripDesc.textContent = navigatingLabel;
     } else if (running) {
-      const isVerify = job.stage === "verify";
+      const isVerify = job.stage === "verify" || job.stage === "audit";
       stripPill.textContent = isVerify ? "Verifying" : "Synthesizing";
       stripPill.className = "badge warn";
       stripDesc.textContent = `${job.mount || job.kind} · ${job.message || job.stage} (${fmtElapsed(Date.now() - (job.startedAt || Date.now()))})`;
@@ -2599,7 +2688,7 @@ export function mountWorkbench(options = {}) {
     } else if (job) {
       stripPill.textContent = "Ready";
       stripPill.className = "badge ok";
-      stripDesc.textContent = `${job.mount || job.kind} ${job.cached ? "loaded from cache" : "verified & mounted"} (${fmtElapsed(job.durationMs)})`;
+      stripDesc.textContent = `${job.mount || job.kind} ${job.cached ? "loaded from cache" : pipeline.doneVerb} (${fmtElapsed(job.durationMs)})`;
     } else {
       const idleReady = streamState.connected || ssrHydrated;
       stripPill.textContent = "Idle";
@@ -2609,17 +2698,12 @@ export function mountWorkbench(options = {}) {
         : "Connecting to runtime activity stream...";
     }
 
-    const activeIdx = job ? (STAGE_TO_STEP[job.stage] ?? 0) : -1;
-    const pills = [...stripMicroSteps.children];
-    pills.forEach((pill, idx) => {
-      let cls = "wb-micro-step";
-      if (job) {
-        if (job.status === "error" && idx === activeIdx) cls += " is-error";
-        else if (running && idx === activeIdx) cls += " is-active";
-        else if (!running || idx < activeIdx) cls += " is-done";
-      }
-      pill.className = cls;
-    });
+    const activeIdx = job ? (pipeline.stageToStep[job.stage] ?? 0) : -1;
+    stripMicroSteps.replaceChildren(
+      ...pipeline.microSteps.map((lbl, idx) =>
+        el("span", { className: getStepPillClass("wb-micro-step", { job, running, idx, activeIdx }) }, lbl),
+      ),
+    );
   }
 
   function syncTopbarStreamButton() {
@@ -2849,7 +2933,8 @@ export function mountWorkbench(options = {}) {
             j.durationMs = evt.durationMs;
             if (evt.code) j.code = evt.code;
             if (evt.verification) j.verification = evt.verification;
-            if (evt.error) j.message = evt.error;
+            if (evt.message) j.message = evt.message;
+            else if (evt.error) j.message = evt.error;
           }
         } else if (evt.type === "transport:event") {
           const inner = evt.event || evt;
@@ -2882,6 +2967,7 @@ export function mountWorkbench(options = {}) {
         } else {
           renderAllStreamViews();
         }
+        window.dispatchEvent(new CustomEvent("wb-activity-event", { detail: evt }));
       } catch {}
     });
     es.addEventListener("error", () => {

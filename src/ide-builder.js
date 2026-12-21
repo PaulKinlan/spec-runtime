@@ -1133,79 +1133,116 @@ if (!sigApi || typeof sigApi.State !== "function" || typeof sigApi.Computed !== 
       apiStyle: "spec",
       specHtml,
       html: `<main class="app">
-  <section class="card">
-    <div class="header">
-      <div>
-        <h1>${escapeHtmlText(title)}</h1>
-        <p class="subtitle">${escapeHtmlText(customGoal || notes || `Interactive WebIDL workspace for ${mount}.`)}</p>
-      </div>
-      <div class="row">
+  <header class="app-header">
+    <div class="app-header-main">
+      <h1>${escapeHtmlText(title)}</h1>
+      <p class="subtitle">${escapeHtmlText(customGoal || notes || `Interactive WebIDL workspace for ${mount}.`)}</p>
+      <div class="row meta-badges">
         <span class="badge mono">${escapeHtmlText(mount)}</span>
         <span class="badge" id="idl-api-badge">${escapeHtmlText(transport)}</span>
       </div>
     </div>
-  </section>
+    ${hasSampleSection ? `<div class="row">
+      <button type="button" id="run-sample-btn">Run Sample</button>
+    </div>` : ""}
+  </header>
 
-  ${hasAttrs ? `<section class="card">
+  ${hasSampleSection ? `<p class="status-line" id="sample-status" hidden></p>` : ""}
+
+  ${hasAttrs ? `<section class="section-block">
     <div class="header">
-      <h2>Live Attributes</h2>
-      <button type="button" class="secondary" id="refresh-attrs-btn">Refresh</button>
+      <h2>Attributes</h2>
+      <button type="button" class="secondary compact-btn" id="refresh-attrs-btn">Refresh</button>
     </div>
     <div class="stat-grid" id="attr-grid"></div>
   </section>` : ""}
 
-  ${hasMethods ? `<section class="card">
-    <h2>Interactive Method Calls</h2>
+  ${hasMethods ? `<section class="section-block">
+    <h2>Methods</h2>
     <div class="method-stack" id="method-controls"></div>
   </section>` : ""}
 
-  ${hasSampleSection ? `<section class="card">
-    <div class="header">
-      <h2>Quick Demo Scenario</h2>
-      <button type="button" id="run-sample-btn">Run Demo Scenario</button>
-    </div>
-    <p class="status-line" id="sample-status" style="margin-top:8px">Click Run Demo Scenario to exercise ${escapeHtmlText(mount)}.</p>
-  </section>` : ""}
-
-  <section class="card">
+  <section class="section-block output-section">
     <div class="header">
       <h2>Live Output</h2>
-      <span class="badge" id="run-state-badge">Idle</span>
+      <div class="row">
+        <span class="badge" id="run-state-badge">Idle</span>
+        <button type="button" class="secondary compact-btn" id="copy-output-btn">Copy</button>
+      </div>
     </div>
-    <pre class="mono output-box" id="api-output">Ready — click an action above to invoke ${escapeHtmlText(mount)}.</pre>
-    ${contract.inheritsEventTarget ? `<h2 style="margin-top:12px">Event Feed</h2>
-    <pre class="mono output-box" id="api-events">Listening for change/reading/update events...</pre>` : ""}
+    <pre class="mono output-box" id="api-output">Ready — click a method above to invoke ${escapeHtmlText(mount)}.</pre>
+    ${contract.inheritsEventTarget ? `<div class="event-wrap">
+      <h2>Events</h2>
+      <pre class="mono output-box event-box" id="api-events">Listening for change/reading/update events...</pre>
+    </div>` : ""}
   </section>
 </main>`,
       css: `${SHARED_APP_CSS_BASE}
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.app-header-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 240px; }
+.meta-badges { margin-top: 2px; }
+.section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.compact-btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+}
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px;
-  margin-top: 10px;
 }
 .stat {
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel-alt);
+  border-radius: 6px;
+  background: var(--panel);
   padding: 8px 10px;
 }
-.stat-label { font-size: 0.74rem; color: var(--muted); font-family: ui-monospace, SFMono-Regular, monospace; }
-.stat-val { font-size: 0.96rem; font-weight: 600; margin-top: 3px; word-break: break-word; }
+.stat-label { font-size: 0.72rem; color: var(--muted); font-family: ui-monospace, SFMono-Regular, monospace; }
+.stat-val { font-size: 0.92rem; font-weight: 600; margin-top: 2px; word-break: break-word; font-variant-numeric: tabular-nums; }
 .method-stack { display: flex; flex-direction: column; gap: 8px; }
-.method-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-alt); }
-.method-row .mono { min-width: 140px; font-weight: 600; font-size: 0.84rem; }
-.method-row input, .method-row select { flex: 1 1 180px; }
-.output-box {
-  margin: 8px 0 0;
+.method-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--panel-alt);
   border: 1px solid var(--border);
-  overflow-x: auto;
-  max-height: 220px;
+  border-radius: 8px;
+  background: var(--panel);
+}
+.method-row .mono { min-width: 145px; font-weight: 600; font-size: 0.84rem; color: var(--text); }
+.method-row input, .method-row select { flex: 1 1 180px; }
+.output-section { flex: 1 1 auto; }
+.output-box {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border: 1px solid var(--code-border);
+  overflow: auto;
+  min-height: 160px;
+  max-height: 420px;
   font-size: 0.82rem;
-}`,
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.event-wrap { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.event-box { min-height: 92px; max-height: 200px; }`,
       js: `const MOUNT = ${JSON.stringify(mount)};
 const ATTR_NAMES = ${JSON.stringify(attrNames)};
 const METHODS = ${JSON.stringify(methodsMeta)};
@@ -1220,6 +1257,7 @@ const refreshAttrsBtn = document.getElementById("refresh-attrs-btn");
 const methodControlsEl = document.getElementById("method-controls");
 const runSampleBtn = document.getElementById("run-sample-btn");
 const sampleStatusEl = document.getElementById("sample-status");
+const copyOutputBtn = document.getElementById("copy-output-btn");
 const eventsEl = document.getElementById("api-events");
 
 function resolveTarget() {
@@ -1293,6 +1331,10 @@ function parseInputArgs(methodDef, controlNodes) {
 
 function defaultPlaceholderForParam(p) {
   const lowerName = String(p.name || "").toLowerCase();
+  if (lowerName === "prompt" || lowerName.includes("message") && !lowerName.includes("messages")) return "Say hello in one sentence";
+  if (lowerName === "messages") return '[{"role":"user","content":"Hello"}]';
+  if (lowerName === "providerid" || lowerName === "provider") return "agy";
+  if (lowerName === "model") return "";
   if (lowerName.includes("host")) return "example.com";
   if (lowerName.includes("text") || lowerName.includes("query")) return "Hello Spec Runtime";
   if (p.type && /boolean/i.test(p.type)) return "true";
@@ -1394,14 +1436,20 @@ async function triggerSampleRun() {
     if (logLines.length) lines.push(...logLines);
     if (out !== undefined) lines.push(safeFormat(out));
     outputEl.textContent = lines.length ? lines.join("\\n") : "(completed — undefined)";
-    if (sampleStatusEl) sampleStatusEl.textContent = "Sample executed cleanly in " + ms + "ms.";
+    if (sampleStatusEl) {
+      sampleStatusEl.hidden = false;
+      sampleStatusEl.textContent = "Sample executed cleanly in " + ms + "ms.";
+    }
     refreshAttributes();
   } catch (err) {
     const ms = Math.round(performance.now() - t0);
     runBadge.textContent = (err?.code || err?.name || "Error") + " (" + ms + "ms)";
     runBadge.className = "badge err";
     outputEl.textContent = (err?.code || err?.name || "Error") + ": " + (err?.message || err);
-    if (sampleStatusEl) sampleStatusEl.textContent = "Note: " + (err?.message || err);
+    if (sampleStatusEl) {
+      sampleStatusEl.hidden = false;
+      sampleStatusEl.textContent = "Note: " + (err?.message || err);
+    }
   }
 }
 
@@ -1432,6 +1480,16 @@ function initDemo() {
   renderMethods();
   if (refreshAttrsBtn) refreshAttrsBtn.addEventListener("click", refreshAttributes);
   if (runSampleBtn) runSampleBtn.addEventListener("click", triggerSampleRun);
+  if (copyOutputBtn && outputEl) {
+    copyOutputBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(outputEl.textContent || "");
+        const prev = copyOutputBtn.textContent;
+        copyOutputBtn.textContent = "Copied";
+        setTimeout(() => { copyOutputBtn.textContent = prev; }, 1200);
+      } catch {}
+    });
+  }
 
   if (target) {
     if (sampleStatusEl && ${Boolean(sampleValid)}) {

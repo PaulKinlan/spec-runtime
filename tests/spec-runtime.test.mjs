@@ -329,17 +329,17 @@ test("resolveProvider selects frontier 2026 defaults, aliases, prefixes, googleA
   assert.deepEqual(resolveProvider({}, {}), { provider: "mock", model: "deterministic-mock-v1", googleApi: null });
   assert.deepEqual(resolveProvider({ GEMINI_API_KEY: "k", OPENAI_API_KEY: "o" }, {}), {
     provider: "google",
-    model: "gemini-4-hydrogen",
+    model: "gemini-helium",
     googleApi: "interactions",
   });
   assert.deepEqual(resolveProvider({ ANTHROPIC_API_KEY: "a" }, {}), {
     provider: "anthropic",
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     googleApi: null,
   });
   assert.deepEqual(resolveProvider({ OPENAI_API_KEY: "o" }, {}), {
     provider: "openai",
-    model: "gpt-6.1-sol",
+    model: "gpt-6.2-sol",
     googleApi: null,
   });
   assert.deepEqual(resolveProvider({ GROQ_API_KEY: "g" }, {}), {
@@ -354,6 +354,11 @@ test("resolveProvider selects frontier 2026 defaults, aliases, prefixes, googleA
   });
 
   // Short model aliases infer provider and canonical model ID
+  assert.deepEqual(resolveProvider({}, { model: "helium" }), {
+    provider: "google",
+    model: "gemini-helium",
+    googleApi: "interactions",
+  });
   assert.deepEqual(resolveProvider({}, { model: "carbon" }), {
     provider: "google",
     model: "gemini-4-carbon",
@@ -361,12 +366,12 @@ test("resolveProvider selects frontier 2026 defaults, aliases, prefixes, googleA
   });
   assert.deepEqual(resolveProvider({}, { model: "opus" }), {
     provider: "anthropic",
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     googleApi: null,
   });
   assert.deepEqual(resolveProvider({}, { model: "astra" }), {
     provider: "openai",
-    model: "gpt-6-astra",
+    model: "gpt-6.3-astra",
     googleApi: null,
   });
 
@@ -402,17 +407,17 @@ test("createModelInstance builds AI SDK 7 / provider v4 models cleanly across al
     GROQ_API_KEY: "test-groq",
     OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",
   };
-  const googleInter = createModelInstance({ provider: "google", model: "gemini-4-hydrogen", googleApi: "interactions" }, fakeEnv);
-  assert.equal(googleInter.modelId, "gemini-4-hydrogen");
+  const googleInter = createModelInstance({ provider: "google", model: "gemini-helium", googleApi: "interactions" }, fakeEnv);
+  assert.equal(googleInter.modelId, "gemini-helium");
 
   const googleGen = createModelInstance({ provider: "google", model: "gemini-3.5-flash-lite", googleApi: "generateContent" }, fakeEnv);
   assert.equal(googleGen.modelId, "gemini-3.5-flash-lite");
 
-  assert.equal(createModelInstance({ provider: "anthropic", model: "claude-sonnet-5-5" }, fakeEnv).modelId, "claude-sonnet-5-5");
-  assert.equal(createModelInstance({ provider: "openai", model: "gpt-6.1-sol" }, fakeEnv).modelId, "gpt-6.1-sol");
+  assert.equal(createModelInstance({ provider: "anthropic", model: "claude-sonnet-5-6" }, fakeEnv).modelId, "claude-sonnet-5-6");
+  assert.equal(createModelInstance({ provider: "openai", model: "gpt-6.2-sol" }, fakeEnv).modelId, "gpt-6.2-sol");
   assert.equal(createModelInstance({ provider: "groq", model: "openai/gpt-oss-120b" }, fakeEnv).modelId, "openai/gpt-oss-120b");
   assert.equal(createModelInstance({ provider: "ollama", model: "qwen3-coder:latest" }, fakeEnv).modelId, "qwen3-coder:latest");
-  assert.ok(MODEL_CATALOG.google.models.some((m) => m.id === "gemini-4-hydrogen"));
+  assert.ok(MODEL_CATALOG.google.models.some((m) => m.id === "gemini-helium"));
 });
 
 test("verifier rejects broken shims and passes synthesizeAndVerify in mock mode", async () => {
@@ -466,7 +471,7 @@ test("demo-server serves demo pages, external spec, /api/provenance, /api/config
     const cfgBody = await cfgRes.json();
     assert.equal(cfgBody.ok, true);
     assert.equal(typeof cfgBody.envProviders.google, "boolean");
-    assert.ok(cfgBody.catalog.google.defaultModel === "gemini-4-hydrogen");
+    assert.ok(cfgBody.catalog.google.defaultModel === "gemini-helium");
 
     const updRes = await fetch(`${origin}/api/config`, {
       method: "POST",
@@ -515,10 +520,10 @@ test("cli --list-models exits cleanly and lists latest models and aliases", asyn
   const { stdout } = await execFileAsync(process.execPath, ["src/cli.js", "--list-models"], {
     cwd: path.resolve(DEMOS_DIR, ".."),
   });
-  assert.match(stdout, /gemini-4-hydrogen/);
-  assert.match(stdout, /--model=hydrogen/);
-  assert.match(stdout, /claude-sonnet-5-5/);
-  assert.match(stdout, /gpt-6\.1-sol/);
+  assert.match(stdout, /gemini-helium/);
+  assert.match(stdout, /--model=helium/);
+  assert.match(stdout, /claude-sonnet-5-6/);
+  assert.match(stdout, /gpt-6\.2-sol/);
 });
 
 test("sha256Hex and injectSynthesizedShims fallback insertion work without offset", () => {
@@ -867,7 +872,7 @@ test("activity-bus, cli-reporter, TransportRouter activity hooks, and SSE /api/e
   const reporter = attachCliReporter(activityBus, { stream: out, streamCode: true, isTTY: false });
 
   // Verify job lifecycle + consent tracking
-  const job = activityBus.createJob({ kind: "eager-spec", mount: "navigator.thermal", transport: "macos-thermal", provider: "google", model: "gemini-4-hydrogen" });
+  const job = activityBus.createJob({ kind: "eager-spec", mount: "navigator.thermal", transport: "macos-thermal", provider: "google", model: "gemini-helium" });
   job.stage("llm-connect", "Connecting...");
   job.reasoningDelta("Thinking about WebIDL...", 1);
   job.codeDelta("(() => { return 1; })();", 1);

@@ -185,6 +185,7 @@ export function createActivityBus({ maxJobs = 20, maxTransportEvents = 40 } = {}
           durationMs: job.durationMs,
           provenance: job.provenance,
           error: job.error,
+          message: job.message,
           code: job.code,
           verification: job.verification,
         });
@@ -205,6 +206,7 @@ export function createActivityBus({ maxJobs = 20, maxTransportEvents = 40 } = {}
           durationMs: job.durationMs,
           provenance: null,
           error: job.error,
+          message: job.message,
         });
       },
     };

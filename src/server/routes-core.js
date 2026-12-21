@@ -182,11 +182,16 @@ export async function handleCoreRoutes(req, res, reqUrl, ctx) {
 
     if (req.method === "POST") {
       let body;
-      let saved;
+      let validated;
+      let saved = null;
+      let persist = true;
       try {
         body = await readJsonBody(req, 65536);
-        const validated = validateIdlSpecInput(body, router.listTransports());
-        saved = saveIdlSpec(validated, savedIdlDir);
+        persist = body.persist !== false;
+        validated = validateIdlSpecInput(body, router.listTransports());
+        if (persist) {
+          saved = saveIdlSpec(validated, savedIdlDir);
+        }
       } catch (err) {
         sendJson(res, 400, { ok: false, error: String(err?.message || err) });
         return true;
@@ -195,7 +200,8 @@ export async function handleCoreRoutes(req, res, reqUrl, ctx) {
       if (body.synthesize === true) {
         try {
           const cfg = runtimeConfig.get();
-          const synthRes = await synthesizeCustomIdl(saved, {
+          const synthInput = persist ? saved : { ...validated, slug: "" };
+          const synthRes = await synthesizeCustomIdl(synthInput, {
             router,
             llmOptions: cfg,
             useCache: cfg.useCache !== false,
@@ -219,7 +225,7 @@ export async function handleCoreRoutes(req, res, reqUrl, ctx) {
         return true;
       }
 
-      sendJson(res, 200, { ok: true, spec: saved });
+      sendJson(res, 200, { ok: true, spec: saved || validated });
       return true;
     }
 

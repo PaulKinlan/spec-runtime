@@ -3,9 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import {
+  ALLOWED_PROCSYS_PREFIXES,
   createHostPrimitiveContext,
   DEFAULT_RUNTIME_TRANSPORTS_DIR,
+  SAFE_CLI_ALLOWLIST,
+  validateRequestedCliList,
 } from "./host-primitives.js";
+import { formatHostEnvironmentForPrompt, probeHostEnvironment } from "./host-environment.js";
 import {
   createModelInstance,
   resolveProvider,
@@ -904,6 +908,48 @@ function createMockOsCallbacks(platform, { failAll = false } = {}) {
       if (bin === "lscpu") {
         return { stdout: "Architecture: x86_64\nCPU(s): 8\n", stderr: "" };
       }
+      if (bin === "lsblk") {
+        return { stdout: JSON.stringify({ blockdevices: [{ name: "nvme0n1", size: "1T", type: "disk" }] }), stderr: "" };
+      }
+      if (bin === "df") {
+        return { stdout: "Filesystem 1B-blocks Used Available Use% Mounted on\n/dev/nvme0n1p2 500000000000 180000000000 320000000000 36% /\n", stderr: "" };
+      }
+      if (bin === "lspci") {
+        return { stdout: "00:02.0 VGA compatible controller: Integrated Graphics\n", stderr: "" };
+      }
+      if (bin === "lsusb") {
+        return { stdout: "Bus 001 Device 001: Linux Foundation 3.0 root hub\n", stderr: "" };
+      }
+      if (bin === "sensors") {
+        return { stdout: JSON.stringify({ "coretemp-isa-0000": { "Package id 0": { temp1_input: 44.0 } } }), stderr: "" };
+      }
+      if (bin === "hyprctl") {
+        return { stdout: JSON.stringify([{ id: 0, name: "eDP-1", width: 2560, height: 1600, refreshRate: 120, scale: 1.5 }]), stderr: "" };
+      }
+      if (bin === "bluetoothctl") {
+        return { stdout: "Controller 00:00:00:00:00:00 host (public)\n", stderr: "" };
+      }
+      if (bin === "wpctl") {
+        return { stdout: "Volume: 0.65\n", stderr: "" };
+      }
+      if (bin === "pactl") {
+        return { stdout: "default-sink\n", stderr: "" };
+      }
+      if (bin === "loginctl") {
+        return { stdout: "SESSION UID SEAT TTY\n1 1000 seat0 tty1\n", stderr: "" };
+      }
+      if (bin === "hostnamectl") {
+        return { stdout: JSON.stringify({ OperatingSystemPrettyName: "Example Linux", KernelName: "Linux" }), stderr: "" };
+      }
+      if (bin === "localectl") {
+        return { stdout: "System Locale: LANG=en_US.UTF-8\n", stderr: "" };
+      }
+      if (bin === "brightnessctl") {
+        return { stdout: "intel_backlight,backlight,500,50%,1000\n", stderr: "" };
+      }
+      if (bin === "nmcli") {
+        return { stdout: "connected:full\n", stderr: "" };
+      }
     }
 
     if (platform === "win32") {
@@ -944,6 +990,27 @@ function createMockOsCallbacks(platform, { failAll = false } = {}) {
     }
     if (filePath === "/proc/loadavg") {
       return "0.42 0.38 0.31 1/312 4096\n";
+    }
+    if (filePath === "/proc/uptime") {
+      return "12345.67 98765.43\n";
+    }
+    if (filePath === "/proc/cpuinfo") {
+      return "processor\t: 0\nmodel name\t: Mock CPU\n";
+    }
+    if (filePath === "/proc/stat") {
+      return "cpu  100 0 50 1000 0 0 0 0 0 0\n";
+    }
+    if (filePath.startsWith("/proc/pressure/")) {
+      return "some avg10=0.05 avg60=0.04 avg300=0.03 total=123456\n";
+    }
+    if (filePath.startsWith("/sys/class/hwmon/")) {
+      return "44000\n";
+    }
+    if (filePath.startsWith("/sys/class/backlight/")) {
+      return filePath.endsWith("max_brightness") ? "1000\n" : "500\n";
+    }
+    if (filePath.startsWith("/sys/class/drm/")) {
+      return "connected\n";
     }
     return "0\n";
   };
@@ -1124,6 +1191,13 @@ export async function verifyHostTransport(
     : [...DEFAULT_TEST_PLATFORMS];
 
   let firstError = null;
+  let requestedCli = [];
+  try {
+    requestedCli = validateRequestedCliList(manifest?.requestedCli);
+  } catch (err) {
+    recordCheck("requested-cli-audit", false, err.message);
+    return { ok: false, checks, platformResults, error: err.message };
+  }
 
   for (const platform of platforms) {
     const tempBase = fs.mkdtempSync(path.join(os.tmpdir(), "spec-host-verify-"));
@@ -1134,10 +1208,14 @@ export async function verifyHostTransport(
     try {
       // Pass 1: Nominal mocked OS invocation
       const nominalMocks = createMockOsCallbacks(platform, { failAll: false });
+      const nominalXdgDir = path.join(tempBase, "nominal-xdg-state");
+      fs.mkdirSync(nominalXdgDir, { recursive: true });
       const nominalCtx = createHostPrimitiveContext({
         transportName,
         platform,
         baseDir: path.join(tempBase, "nominal"),
+        xdgStateDir: nominalXdgDir,
+        approvedCli: requestedCli,
         execImpl: nominalMocks.execImpl,
         readFileImpl: nominalMocks.readFileImpl,
         dnsImpl: nominalMocks.dnsImpl,
@@ -1146,6 +1224,10 @@ export async function verifyHostTransport(
       const nominalCompiled = instantiateTransportInVm(manifest.code, transportName, nominalCtx, timeoutMs);
       try {
         const inst = nominalCompiled.instance;
+        const instRequestedCli = validateRequestedCliList(inst.requestedCli ?? requestedCli);
+        if (instRequestedCli.length > requestedCli.length) {
+          requestedCli = [...instRequestedCli];
+        }
         const declared =
           Array.isArray(inst.methods) && inst.methods.length > 0
             ? inst.methods.filter((m) => typeof m === "string" && m.trim())
@@ -1175,6 +1257,8 @@ export async function verifyHostTransport(
         transportName,
         platform,
         baseDir: path.join(tempBase, "fallback"),
+        xdgStateDir: path.join(tempBase, "missing-xdg-state"),
+        approvedCli: requestedCli,
         execImpl: fallbackMocks.execImpl,
         readFileImpl: fallbackMocks.readFileImpl,
         dnsImpl: fallbackMocks.dnsImpl,
@@ -1223,22 +1307,33 @@ export async function verifyHostTransport(
     ok: allOk,
     checks,
     platformResults,
+    requestedCli,
     error: allOk ? null : firstError || "Host transport verification failed",
   };
 }
 
-function buildHostSynthesisPrompt({ name, description, webidl }) {
+function buildHostSynthesisPrompt({ name, description, webidl, hostEnv = null }) {
+  const effectiveEnv = hostEnv || probeHostEnvironment();
+  const allowlistSummary = Object.entries(SAFE_CLI_ALLOWLIST)
+    .map(([osName, bins]) => `${osName}: ${bins.join(", ")}`)
+    .join(" | ");
   return [
     "You synthesize audited cross-platform Node host transport factories for Spec Runtime.",
-    "Return ONLY raw JavaScript source evaluating to a single arrow function: (ctx) => ({ name, schemaVersion, description, methods, schemaText, call, subscribe? }).",
+    "Return ONLY raw JavaScript source evaluating to a single arrow function: (ctx) => ({ name, schemaVersion, description, requestedCli?, methods, schemaText, call, subscribe? }).",
     "No markdown code fences, no commentary, no export or import keywords.",
+    "",
+    "Live Host Environment (discovered dynamically from the current machine):",
+    formatHostEnvironmentForPrompt(effectiveEnv),
     "",
     "Strict Sandbox Rules (static audit enforced):",
     "- NEVER reference require(, import(, process, child_process, node:fs, node:net, node:http, fetch(, eval(, Function(, globalThis, __proto__, or constructor.constructor.",
     "- Use ONLY the injected `ctx` primitive kit:",
-    "  * ctx.platform: { os, arch, isDarwin, isWin32, isLinux }",
-    "  * ctx.runAllowlistedCli(bin, argv, opts) -> Promise<{ ok, bin, argv, stdout, stderr }>",
-    "  * ctx.readProcSys(filePath) -> Promise<string>",
+    "  * ctx.platform: { os, arch, isDarwin, isWin32, isLinux, distro, desktop }",
+    "  * ctx.host: { availableCli, availableProcSys, xdgStateNamespaces, distroCli, userBinCli, subsystems }",
+    `  * ctx.runAllowlistedCli(bin, argv, opts) -> Promise<{ ok, bin, argv, stdout, stderr }> (allowlist: ${allowlistSummary})`,
+    "  * ctx.runApprovedCli(bin, argv, opts) -> Promise<{ ok, bin, argv, stdout, stderr }> (runs non-shell discovered distro/user CLIs declared in requestedCli: string[] after user approval; shells/interpreters/network tools are permanently blocked)",
+    `  * ctx.readProcSys(filePath) -> Promise<string> (prefixes: ${ALLOWED_PROCSYS_PREFIXES.join(", ")})`,
+    "  * ctx.xdgState: { list(relDir?), readText(relPath) } (read-only XDG_STATE_HOME reader; blocks secret paths and redacts emails/IPs/MACs)",
     "  * ctx.dns.lookup(hostname, { recordType }) -> Promise<{ hostname, recordType, records, measuredAt }>",
     "  * ctx.state: { get(key), set(key, value), getAll() }",
     "  * ctx.jailFs: { list(), readText(rel), writeText(rel, content) }",
@@ -1325,6 +1420,7 @@ export async function synthesizeHostTransport({
   templateId = null,
   llmOptions = {},
   env = process.env,
+  activityBus = null,
 } = {}) {
   const start = Date.now();
   const matchedTemplate =
@@ -1344,184 +1440,131 @@ export async function synthesizeHostTransport({
   const providerInfo = resolveProvider(env, llmOptions);
   const nowIso = new Date().toISOString();
 
-  if (providerInfo.provider === "mock") {
-    let code;
-    let methods;
-    let schemaText;
-    const dnsIdeaMatch = !matchedTemplate && isDnsCapabilityIdea({
-      name: resolvedName,
-      description: resolvedDescription,
-      webidl: resolvedWebIdl,
-    });
-
-    if (matchedTemplate) {
-      if (matchedTemplate.id === "host-battery-health") {
-        code = buildBatteryHealthCode(resolvedName, resolvedDescription);
-      } else if (matchedTemplate.id === "host-system-locale") {
-        code = buildSystemLocaleCode(resolvedName, resolvedDescription);
-      } else if (matchedTemplate.id === "host-disk-pressure") {
-        code = buildDiskPressureCode(resolvedName, resolvedDescription);
-      } else if (matchedTemplate.id === "host-dns-lookup") {
-        code = buildDnsLookupCode(resolvedName, resolvedDescription);
-      } else {
-        code = matchedTemplate.code;
-      }
-      methods = [...matchedTemplate.methods];
-      schemaText = matchedTemplate.schemaText.replaceAll(matchedTemplate.name, resolvedName);
-    } else if (dnsIdeaMatch) {
-      const parsedMethods = extractMethodsFromWebIdl(resolvedWebIdl);
-      methods = parsedMethods.length > 0 ? parsedMethods : ["lookup"];
-      code = buildDnsLookupCode(resolvedName, resolvedDescription, methods);
-      schemaText = methods
-        .map(
-          (m) =>
-            `call(${JSON.stringify(resolvedName)}, ${JSON.stringify(m)}, { hostname: string, recordType?: "A"|"AAAA"|"TXT"|"MX" })\n  -> Promise<{ hostname: string, recordType: "A"|"AAAA"|"TXT"|"MX", records: Array<string | { exchange: string, priority: number }>, platform: string, source: "host-dns"|"fallback", measuredAt: number }>`,
-        )
-        .join("\n");
-    } else {
-      const parsedMethods = extractMethodsFromWebIdl(resolvedWebIdl);
-      methods = parsedMethods.length > 0 ? parsedMethods : ["readStatus", "getState", "setState"];
-      code = buildCustomTransportCode(resolvedName, resolvedDescription, methods);
-      schemaText = methods
-        .map((m) => `call(${JSON.stringify(resolvedName)}, ${JSON.stringify(m)}, args?) -> Promise<object>`)
-        .join("\n");
-    }
-
-    const audit = auditHostTransportSource(code);
-    if (!audit.ok) {
-      throw makeCodedError(
-        Error,
-        "HostTransportAuditFailed",
-        `Mock host synthesis failed audit: ${audit.violations.map((v) => v.rule).join(", ")}`,
-      );
-    }
-
-    const manifest = {
-      name: resolvedName,
-      schemaVersion: 1,
-      description: resolvedDescription,
-      templateId: matchedTemplate?.id || null,
-      webidl: resolvedWebIdl,
-      methods,
-      schemaText,
-      code,
-      provider: providerInfo.provider,
-      model: providerInfo.model,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      auditOk: true,
-      verified: false,
-      platformsVerified: [],
-    };
-
-    const verification = await verifyHostTransport(manifest);
-    if (!verification.ok) {
-      throw makeCodedError(
-        Error,
-        "HostTransportVerificationFailed",
-        `Mock host synthesis failed verification: ${verification.error}`,
-      );
-    }
-
-    manifest.verified = true;
-    manifest.platformsVerified = Object.keys(verification.platformResults).filter(
-      (p) => verification.platformResults[p]?.ok,
-    );
-
-    return {
-      manifest,
-      audit,
-      verification,
-      provider: providerInfo.provider,
-      model: providerInfo.model,
-      attempts: 1,
-      synthesisMs: Date.now() - start,
-    };
-  }
-
-  // Live synthesis via Vercel AI SDK 7 with audit + 3-OS verification repair loop.
-  const model = createModelInstance(providerInfo, env);
-  const instructions = buildHostSynthesisPrompt({
-    name: resolvedName,
-    description: resolvedDescription,
-    webidl: resolvedWebIdl,
+  const job = activityBus?.createJob({
+    kind: "host-transport",
+    mount: resolvedName,
+    transport: resolvedName,
+    format: "host-js",
+    provider: providerInfo.provider,
+    model: providerInfo.model,
+    googleApi: providerInfo.googleApi || null,
+    message: `Preparing host transport synthesis for ${resolvedName}...`,
+  });
+  job?.plan({
+    status: "host-transport",
+    matchedTransports: [resolvedName],
+    rationale: resolvedDescription,
   });
 
-  const messages = [
-    {
-      role: "user",
-      content: [
-        `Synthesize the cross-platform host transport factory for '${resolvedName}'.`,
-        resolvedDescription ? `Capability description: ${resolvedDescription}` : "",
-        resolvedWebIdl ? `WebIDL contract:\n${resolvedWebIdl}` : "",
-        matchedTemplate ? `Reference template id: ${matchedTemplate.id}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
-    },
-  ];
+  const toJobVerification = (verification) => ({
+    ok: Boolean(verification?.ok),
+    passed: (verification?.checks || []).filter((c) => c.ok).length,
+    failed: (verification?.checks || []).filter((c) => !c.ok).length,
+    assertions: (verification?.checks || []).map((c) => ({
+      name: c.name,
+      ok: Boolean(c.ok),
+      error: c.ok ? null : (c.detail || "failed"),
+    })),
+  });
 
-  const maxAttempts = 3;
-  let lastError = "Synthesis failed";
+  try {
+    if (providerInfo.provider === "mock") {
+      let code;
+      let methods;
+      let schemaText;
+      const dnsIdeaMatch = !matchedTemplate && isDnsCapabilityIdea({
+        name: resolvedName,
+        description: resolvedDescription,
+        webidl: resolvedWebIdl,
+      });
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const reasoning = resolveSynthesisReasoning(providerInfo, { attempt, task: "synthesize", env, llmOptions });
-    const raw = await streamModelText({ model, instructions, messages, reasoning });
-    const code = stripCodeFences(raw);
-    const audit = auditHostTransportSource(code);
+      job?.stage("llm-connect", `Synthesizing host transport ${resolvedName} (offline deterministic mock)...`);
+      if (matchedTemplate) {
+        if (matchedTemplate.id === "host-battery-health") {
+          code = buildBatteryHealthCode(resolvedName, resolvedDescription);
+        } else if (matchedTemplate.id === "host-system-locale") {
+          code = buildSystemLocaleCode(resolvedName, resolvedDescription);
+        } else if (matchedTemplate.id === "host-disk-pressure") {
+          code = buildDiskPressureCode(resolvedName, resolvedDescription);
+        } else if (matchedTemplate.id === "host-dns-lookup") {
+          code = buildDnsLookupCode(resolvedName, resolvedDescription);
+        } else {
+          code = matchedTemplate.code;
+        }
+        methods = [...matchedTemplate.methods];
+        schemaText = matchedTemplate.schemaText.replaceAll(matchedTemplate.name, resolvedName);
+      } else if (dnsIdeaMatch) {
+        const parsedMethods = extractMethodsFromWebIdl(resolvedWebIdl);
+        methods = parsedMethods.length > 0 ? parsedMethods : ["lookup"];
+        code = buildDnsLookupCode(resolvedName, resolvedDescription, methods);
+        schemaText = methods
+          .map(
+            (m) =>
+              `call(${JSON.stringify(resolvedName)}, ${JSON.stringify(m)}, { hostname: string, recordType?: "A"|"AAAA"|"TXT"|"MX" })\n  -> Promise<{ hostname: string, recordType: "A"|"AAAA"|"TXT"|"MX", records: Array<string | { exchange: string, priority: number }>, platform: string, source: "host-dns"|"fallback", measuredAt: number }>`,
+          )
+          .join("\n");
+      } else {
+        const parsedMethods = extractMethodsFromWebIdl(resolvedWebIdl);
+        methods = parsedMethods.length > 0 ? parsedMethods : ["readStatus", "getState", "setState"];
+        code = buildCustomTransportCode(resolvedName, resolvedDescription, methods);
+        schemaText = methods
+          .map((m) => `call(${JSON.stringify(resolvedName)}, ${JSON.stringify(m)}, args?) -> Promise<object>`)
+          .join("\n");
+      }
 
-    if (!audit.ok) {
-      lastError = `Static audit violations: ${audit.violations.map((v) => `${v.rule} (${v.message})`).join("; ")}`;
-      messages.push(
-        { role: "assistant", content: code },
-        {
-          role: "user",
-          content: `${lastError}\nRewrite using ONLY ctx.* primitives and return only the raw (ctx) => ({ ... }) factory.`,
-        },
-      );
-      continue;
-    }
+      job?.stage("streaming", `Streaming host transport factory for ${resolvedName}...`);
+      job?.codeDelta(code, 1);
 
-    const parsedMethods = extractMethodsFromWebIdl(resolvedWebIdl);
-    const manifest = {
-      name: resolvedName,
-      schemaVersion: 1,
-      description: resolvedDescription,
-      templateId: matchedTemplate?.id || null,
-      webidl: resolvedWebIdl,
-      methods: parsedMethods,
-      schemaText: "",
-      code,
-      provider: providerInfo.provider,
-      model: providerInfo.model,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      auditOk: true,
-      verified: false,
-      platformsVerified: [],
-    };
+      job?.stage("audit", `Auditing ${resolvedName} against sandbox rules...`);
+      const audit = auditHostTransportSource(code);
+      if (!audit.ok) {
+        throw makeCodedError(
+          Error,
+          "HostTransportAuditFailed",
+          `Mock host synthesis failed audit: ${audit.violations.map((v) => v.rule).join(", ")}`,
+        );
+      }
 
-    const verification = await verifyHostTransport(manifest);
-    if (verification.ok) {
-      const firstPlatform = Object.values(verification.platformResults)[0];
-      manifest.methods = firstPlatform?.methodsTested || parsedMethods;
+      const manifest = {
+        name: resolvedName,
+        schemaVersion: 1,
+        description: resolvedDescription,
+        templateId: matchedTemplate?.id || null,
+        webidl: resolvedWebIdl,
+        methods,
+        schemaText,
+        code,
+        provider: providerInfo.provider,
+        model: providerInfo.model,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        auditOk: true,
+        verified: false,
+        platformsVerified: [],
+      };
+
+      job?.stage("verify", `Verifying ${resolvedName} in node:vm across darwin, win32, linux...`);
+      const verification = await verifyHostTransport(manifest);
+      job?.verify(toJobVerification(verification), 1);
+      if (!verification.ok) {
+        throw makeCodedError(
+          Error,
+          "HostTransportVerificationFailed",
+          `Mock host synthesis failed verification: ${verification.error}`,
+        );
+      }
+
       manifest.verified = true;
       manifest.platformsVerified = Object.keys(verification.platformResults).filter(
         (p) => verification.platformResults[p]?.ok,
       );
 
-      // Extract runtime schemaText/description from compiled instance cleanly.
-      const inspectTemp = fs.mkdtempSync(path.join(os.tmpdir(), "spec-host-meta-"));
-      try {
-        const inspectCtx = createHostPrimitiveContext({ transportName: resolvedName, baseDir: inspectTemp });
-        const compiled = instantiateTransportInVm(code, resolvedName, inspectCtx);
-        manifest.schemaText = compiled.instance.schemaText;
-        manifest.description = compiled.instance.description || resolvedDescription;
-        manifest.schemaVersion = compiled.instance.schemaVersion || 1;
-        compiled.cleanup();
-      } finally {
-        fs.rmSync(inspectTemp, { recursive: true, force: true });
-      }
+      job?.complete({
+        status: "complete",
+        cached: false,
+        code,
+        message: `Verified ${resolvedName} across ${manifest.platformsVerified.join(", ")} (draft ready for approval)`,
+      });
 
       return {
         manifest,
@@ -1529,26 +1572,162 @@ export async function synthesizeHostTransport({
         verification,
         provider: providerInfo.provider,
         model: providerInfo.model,
-        attempts: attempt,
+        attempts: 1,
         synthesisMs: Date.now() - start,
       };
     }
 
-    lastError = verification.error || "Cross-platform verification failed";
-    messages.push(
-      { role: "assistant", content: code },
+    // Live synthesis via Vercel AI SDK 7 with audit + 3-OS verification repair loop.
+    const model = createModelInstance(providerInfo, env);
+    const instructions = buildHostSynthesisPrompt({
+      name: resolvedName,
+      description: resolvedDescription,
+      webidl: resolvedWebIdl,
+    });
+
+    const messages = [
       {
         role: "user",
-        content: `Verification failed across OS platforms:\n${lastError}\nFix all errors, ensure graceful fallback on darwin/win32/linux, and return only raw (ctx) => ({ ... }) JS.`,
+        content: [
+          `Synthesize the cross-platform host transport factory for '${resolvedName}'.`,
+          resolvedDescription ? `Capability description: ${resolvedDescription}` : "",
+          resolvedWebIdl ? `WebIDL contract:\n${resolvedWebIdl}` : "",
+          matchedTemplate ? `Reference template id: ${matchedTemplate.id}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
       },
-    );
-  }
+    ];
 
-  throw makeCodedError(
-    Error,
-    "HostTransportSynthesisFailed",
-    `LLM host synthesis (${providerInfo.provider}/${providerInfo.model}) failed after ${maxAttempts} attempts: ${lastError}`,
-  );
+    const maxAttempts = 3;
+    let lastError = "Synthesis failed";
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (attempt > 1) job?.resetAttempt(attempt, maxAttempts);
+      job?.stage(
+        "llm-connect",
+        `Synthesizing host transport ${resolvedName} with ${providerInfo.provider}/${providerInfo.model} (attempt ${attempt}/${maxAttempts})...`,
+      );
+      const reasoning = resolveSynthesisReasoning(providerInfo, { attempt, task: "synthesize", env, llmOptions });
+      let seenReasoning = false;
+      let seenText = false;
+      const raw = await streamModelText({
+        model,
+        instructions,
+        messages,
+        reasoning,
+        onReasoningDelta: (chunk) => {
+          if (!seenReasoning && chunk) {
+            seenReasoning = true;
+            job?.stage("reasoning", `${providerInfo.model} reasoning through ${resolvedName}...`);
+          }
+          job?.reasoningDelta(chunk, attempt);
+        },
+        onTextDelta: (chunk) => {
+          if (!seenText && chunk) {
+            seenText = true;
+            job?.stage("streaming", `Streaming ${resolvedName} from ${providerInfo.model}...`);
+          }
+          job?.codeDelta(chunk, attempt);
+        },
+      });
+      const code = stripCodeFences(raw);
+      job?.stage("audit", `Auditing ${resolvedName} against sandbox rules (attempt ${attempt}/${maxAttempts})...`);
+      const audit = auditHostTransportSource(code);
+
+      if (!audit.ok) {
+        lastError = `Static audit violations: ${audit.violations.map((v) => `${v.rule} (${v.message})`).join("; ")}`;
+        messages.push(
+          { role: "assistant", content: code },
+          {
+            role: "user",
+            content: `${lastError}\nRewrite using ONLY ctx.* primitives and return only the raw (ctx) => ({ ... }) factory.`,
+          },
+        );
+        continue;
+      }
+
+      const parsedMethods = extractMethodsFromWebIdl(resolvedWebIdl);
+      const manifest = {
+        name: resolvedName,
+        schemaVersion: 1,
+        description: resolvedDescription,
+        templateId: matchedTemplate?.id || null,
+        webidl: resolvedWebIdl,
+        methods: parsedMethods,
+        schemaText: "",
+        code,
+        provider: providerInfo.provider,
+        model: providerInfo.model,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        auditOk: true,
+        verified: false,
+        platformsVerified: [],
+      };
+
+      job?.stage("verify", `Verifying ${resolvedName} in node:vm across darwin, win32, linux (attempt ${attempt}/${maxAttempts})...`);
+      const verification = await verifyHostTransport(manifest);
+      job?.verify(toJobVerification(verification), attempt);
+      if (verification.ok) {
+        const firstPlatform = Object.values(verification.platformResults)[0];
+        manifest.methods = firstPlatform?.methodsTested || parsedMethods;
+        manifest.verified = true;
+        manifest.platformsVerified = Object.keys(verification.platformResults).filter(
+          (p) => verification.platformResults[p]?.ok,
+        );
+
+        // Extract runtime schemaText/description from compiled instance cleanly.
+        const inspectTemp = fs.mkdtempSync(path.join(os.tmpdir(), "spec-host-meta-"));
+        try {
+          const inspectCtx = createHostPrimitiveContext({ transportName: resolvedName, baseDir: inspectTemp });
+          const compiled = instantiateTransportInVm(code, resolvedName, inspectCtx);
+          manifest.schemaText = compiled.instance.schemaText;
+          manifest.description = compiled.instance.description || resolvedDescription;
+          manifest.schemaVersion = compiled.instance.schemaVersion || 1;
+          manifest.requestedCli = [...validateRequestedCliList(compiled.instance.requestedCli ?? verification.requestedCli)];
+          compiled.cleanup();
+        } finally {
+          fs.rmSync(inspectTemp, { recursive: true, force: true });
+        }
+
+        job?.complete({
+          status: "complete",
+          cached: false,
+          code,
+          message: `Verified ${resolvedName} across ${manifest.platformsVerified.join(", ")} (draft ready for approval)`,
+        });
+
+        return {
+          manifest,
+          audit,
+          verification,
+          provider: providerInfo.provider,
+          model: providerInfo.model,
+          attempts: attempt,
+          synthesisMs: Date.now() - start,
+        };
+      }
+
+      lastError = verification.error || "Cross-platform verification failed";
+      messages.push(
+        { role: "assistant", content: code },
+        {
+          role: "user",
+          content: `Verification failed across OS platforms:\n${lastError}\nFix all errors, ensure graceful fallback on darwin/win32/linux, and return only raw (ctx) => ({ ... }) JS.`,
+        },
+      );
+    }
+
+    throw makeCodedError(
+      Error,
+      "HostTransportSynthesisFailed",
+      `LLM host synthesis (${providerInfo.provider}/${providerInfo.model}) failed after ${maxAttempts} attempts: ${lastError}`,
+    );
+  } catch (err) {
+    job?.fail(err);
+    throw err;
+  }
 }
 
 export function compileRuntimeTransport(manifest, ctxOptions = {}) {
@@ -1562,9 +1741,11 @@ export function compileRuntimeTransport(manifest, ctxOptions = {}) {
     );
   }
 
+  const approvedCli = validateRequestedCliList(manifest?.requestedCli);
   const ctx = createHostPrimitiveContext({
     ...ctxOptions,
     transportName,
+    approvedCli: ctxOptions.approvedCli !== undefined ? ctxOptions.approvedCli : approvedCli,
   });
 
   const { instance, cleanup } = instantiateTransportInVm(manifest.code, transportName, ctx);
@@ -1733,6 +1914,11 @@ export function exportPermanentTransportModule(manifest) {
   const factoryExportName = `create${pascalName}Transport`;
   const instanceExportName = `${camelName}Transport`;
 
+  const requestedCli = validateRequestedCliList(manifest?.requestedCli);
+  const approvedLine = requestedCli.length
+    ? `\n    approvedCli: ${JSON.stringify(requestedCli)},`
+    : "";
+
   return [
     `// Standalone permanent transport module exported from runtime-synthesized manifest: ${safeName}`,
     `// Target location: src/transports/${safeName}.js`,
@@ -1742,7 +1928,7 @@ export function exportPermanentTransportModule(manifest) {
     "",
     `export function ${factoryExportName}(ctxOptions = {}) {`,
     `  const ctx = createHostPrimitiveContext({`,
-    `    transportName: ${JSON.stringify(safeName)},`,
+    `    transportName: ${JSON.stringify(safeName)},${approvedLine}`,
     `    ...ctxOptions,`,
     `  });`,
     `  return transportFactory(ctx);`,

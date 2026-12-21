@@ -255,7 +255,7 @@ test("crystallizeDesirePaths supports live LLM refinement and falls back determi
   const refined = await crystallizeDesirePaths(calls, {
     router,
     env: { OPENAI_API_KEY: "test-key" },
-    llmOptions: { provider: "openai", model: "gpt-6.1-sol" },
+    llmOptions: { provider: "openai", model: "gpt-6.2-sol" },
     createModelImpl: () => ({ fakeModel: true }),
     streamModelTextImpl: async () =>
       JSON.stringify({
@@ -284,7 +284,7 @@ test("crystallizeDesirePaths supports live LLM refinement and falls back determi
   const fallback = await crystallizeDesirePaths(calls, {
     router,
     env: { OPENAI_API_KEY: "test-key" },
-    llmOptions: { provider: "openai", model: "gpt-6.1-sol" },
+    llmOptions: { provider: "openai", model: "gpt-6.2-sol" },
     createModelImpl: () => ({ fakeModel: true }),
     streamModelTextImpl: async () =>
       JSON.stringify({

@@ -8,7 +8,10 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 import { buildIdePreviewSrcdoc } from "../demos/ide-runtime.js";
+import { createActivityBus } from "../src/activity-bus.js";
 import { planApiBindingMock } from "../src/api-discovery.js";
+import { synthesizeHostTransport } from "../src/host-synthesizer.js";
+import { buildCapabilitySuite } from "../src/suite-builder.js";
 import {
   fetchSpecForCdp,
   findChromeExecutable,
@@ -762,6 +765,12 @@ test("Preview srcdoc iframe shares parent window.api proxy across runs without r
   assert.match(buildHtml, /class="build-decl-bar"\s+id="build-decl-bar">/);
   assert.ok(buildHtml.includes("build-seg-group"));
   assert.ok(buildHtml.includes("btnCopyDecl.disabled"));
+  assert.match(buildHtml, /<dialog id="build-preview-dialog"[^>]*closedby="any"/);
+  assert.ok(buildHtml.includes('id="btn-expand-preview"'));
+  assert.ok(buildHtml.includes('id="btn-popout-preview"'));
+  assert.ok(buildHtml.includes('id="build-config-details"'));
+  assert.ok(buildHtml.includes('id="build-console-drawer"'));
+  assert.equal(/innerHTML|outerHTML|insertAdjacentHTML/.test(buildHtml), false);
 
   // Code editor overflow/scroll fix, missing studio/build classes, and diagnostics spacing
   assert.match(sharedCss, /\.wb-ce-stage\s*>\s*pre\.wb-ce-highlight\s*\{[^}]*height:\s*100%[^}]*max-height:\s*none/s);
@@ -921,4 +930,183 @@ test("Chrome for Testing discovery, ?inspector=stream SSR auto-open, parallel mu
     assert.match(pkg.scripts[name], /--port=4174/);
     assert.match(pkg.scripts[name], /--open-workbench/);
   }
+});
+
+test("activityBus, host synthesis, buildCapabilitySuite, workbench HUD, and build.html accurately track pipeline stages", async () => {
+  // 1. activityBus emits message on complete() and fail()
+  const bus = createActivityBus();
+  const busEvents = [];
+  bus.subscribe((evt) => busEvents.push(evt));
+  const okJob = bus.createJob({ kind: "idl-draft", mount: "draft", provider: "mock", model: "deterministic-mock-v1" });
+  okJob.complete({ status: "complete", cached: false, message: "Drafted navigator.testApi (pure-js)" });
+  const errJob = bus.createJob({ kind: "host-transport", mount: "host-err", provider: "mock", model: "deterministic-mock-v1" });
+  errJob.fail(new Error("boom-verify"));
+
+  const completeEvents = busEvents.filter((e) => e.type === "job:complete");
+  assert.equal(completeEvents.length, 2);
+  assert.equal(completeEvents[0].message, "Drafted navigator.testApi (pure-js)");
+  assert.equal(completeEvents[1].status, "error");
+  assert.equal(completeEvents[1].message, "boom-verify");
+
+  // 2. synthesizeHostTransport emits host-transport job with audit/verify/complete
+  const hostBus = createActivityBus();
+  const hostEvents = [];
+  hostBus.subscribe((evt) => hostEvents.push(evt));
+  await synthesizeHostTransport({
+    name: "host-battery-health",
+    description: "Read battery health metrics",
+    llmOptions: { mock: true },
+    activityBus: hostBus,
+  });
+  const hostStart = hostEvents.find((e) => e.type === "job:start");
+  assert.equal(hostStart?.job?.kind, "host-transport");
+  const hostStages = hostEvents.filter((e) => e.type === "job:stage").map((e) => e.stage);
+  for (const s of ["llm-connect", "streaming", "audit", "verify"]) {
+    assert.ok(hostStages.includes(s), `Missing host-transport stage '${s}'`);
+  }
+  const hostDone = hostEvents.find((e) => e.type === "job:complete");
+  assert.equal(hostDone?.status, "complete");
+  assert.match(hostDone?.message || "", /Verified host-battery-health/);
+
+  // 3. buildCapabilitySuite emits host-transport and custom-idl jobs with completion messages
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wb-stages-"));
+  const router = new TransportRouter({ autoConsent: true });
+  try {
+    const suiteBus = createActivityBus();
+    const suiteEvents = [];
+    suiteBus.subscribe((evt) => suiteEvents.push(evt));
+    const suite = await buildCapabilitySuite({
+      prompt: "Expose Mac thermal throttling and battery discharge rate on navigator.powerGuard",
+      includeHostTransport: true,
+      router,
+      llmOptions: { mock: true },
+      cacheDir: path.join(tmpDir, "artifacts"),
+      savedIdlDir: path.join(tmpDir, "saved-idl"),
+      runtimeTransportsDir: path.join(tmpDir, "runtime-transports"),
+      activityBus: suiteBus,
+    });
+    assert.equal(suite.ok, true);
+    const startedKinds = suiteEvents.filter((e) => e.type === "job:start").map((e) => e.job.kind);
+    assert.ok(startedKinds.includes("host-transport"), `Expected host-transport job, got ${startedKinds.join(", ")}`);
+    assert.ok(startedKinds.includes("custom-idl"), `Expected custom-idl job, got ${startedKinds.join(", ")}`);
+    const suiteCompletes = suiteEvents.filter((e) => e.type === "job:complete");
+    for (const c of suiteCompletes) {
+      assert.ok(c.message && c.message.length > 0, `job:complete missing message for ${c.jobId}`);
+    }
+  } finally {
+    router.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 4. workbench.js uses per-kind pipelines & guards "planning transports..." to running state
+  const workbenchSrc = fs.readFileSync(path.join(DEMOS_DIR, "workbench.js"), "utf8");
+  for (const kind of ['"idl-draft"', '"host-transport"', '"suite-formats"']) {
+    assert.ok(workbenchSrc.includes(kind), `workbench.js missing pipeline for ${kind}`);
+  }
+  assert.match(workbenchSrc, /function getJobPipeline\(job\)/);
+  assert.match(workbenchSrc, /else if \(running\)[\s\S]*Binding Plan: planning transports\.\.\./);
+  assert.match(workbenchSrc, /wb-activity-event/);
+
+  // 5. build.html drives stage strip from wb-activity-event instead of fake timer math
+  const buildHtmlSrc = fs.readFileSync(path.join(DEMOS_DIR, "build.html"), "utf8");
+  assert.equal(buildHtmlSrc.includes("Math.floor(secs / 0.8)"), false, "build.html must not fake stage progression");
+  assert.match(buildHtmlSrc, /window\.addEventListener\("wb-activity-event", onActivityEvent\)/);
+  assert.match(buildHtmlSrc, /window\.removeEventListener\("wb-activity-event", onActivityEvent\)/);
+});
+
+test("streamlined host synthesis: npm start flag, auto-mount & shim wiring, safe boundary when disabled, non-persistent re-synth, and build.html banner", async () => {
+  // 1. package.json start & start:auto include --allow-host-synthesis
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
+  assert.match(pkg.scripts.start, /--allow-host-synthesis/);
+  assert.match(pkg.scripts["start:auto"], /--allow-host-synthesis/);
+
+  // 2. buildCapabilitySuite with allowHostSynthesis: true auto-mounts & wires shim to host-*
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wb-automount-"));
+  const routerOn = new TransportRouter({ autoConsent: true });
+  const routerOff = new TransportRouter({ autoConsent: true });
+  try {
+    const suiteOn = await buildCapabilitySuite({
+      prompt: "Expose local system telemetry status on navigator.hostDiagTest",
+      includeHostTransport: true,
+      allowHostSynthesis: true,
+      router: routerOn,
+      llmOptions: { mock: true },
+      cacheDir: path.join(tmpDir, "on-artifacts"),
+      savedIdlDir: path.join(tmpDir, "on-idl"),
+      runtimeTransportsDir: path.join(tmpDir, "on-rt"),
+    });
+    assert.equal(suiteOn.ok, true);
+    assert.equal(suiteOn.hostTransport?.installed, true);
+    assert.equal(suiteOn.hostTransport?.autoMounted, true);
+    assert.equal(suiteOn.hostTransport?.manifest?.approved, true);
+    const hostNameOn = suiteOn.hostTransport.manifest.name;
+    assert.ok(routerOn.getTransport(hostNameOn), `Expected ${hostNameOn} registered in router`);
+    assert.equal(suiteOn.meta.transport, hostNameOn);
+    assert.ok(
+      suiteOn.shim.resolvedTransports.includes(hostNameOn),
+      `Expected shim resolvedTransports to include ${hostNameOn}, got ${suiteOn.shim.resolvedTransports.join(", ")}`,
+    );
+
+    // 3. Safe boundary: allowHostSynthesis: false keeps draft unapproved and unmounted
+    const suiteOff = await buildCapabilitySuite({
+      prompt: "Expose local system telemetry status on navigator.hostDiagOff",
+      includeHostTransport: true,
+      allowHostSynthesis: false,
+      router: routerOff,
+      llmOptions: { mock: true },
+      cacheDir: path.join(tmpDir, "off-artifacts"),
+      savedIdlDir: path.join(tmpDir, "off-idl"),
+      runtimeTransportsDir: path.join(tmpDir, "off-rt"),
+    });
+    assert.equal(suiteOff.ok, true);
+    assert.equal(suiteOff.hostTransport?.installed, false);
+    assert.equal(suiteOff.hostTransport?.autoMounted, false);
+    assert.equal(suiteOff.hostTransport?.manifest?.approved, false);
+
+    // 4. POST /api/idl-specs supports persist: false, synthesize: true
+    const savedIdlDir = path.join(tmpDir, "http-idl");
+    const { server, origin } = await startDemoServer({
+      cacheDir: path.join(tmpDir, "http-artifacts"),
+      savedIdlDir,
+      runtimeTransportsDir: path.join(tmpDir, "http-rt"),
+      diagnosticsLogPath: null,
+      router: routerOn,
+      runtimeConfig: makeMockRuntimeConfig(),
+      allowHostSynthesis: true,
+    });
+    try {
+      const res = await fetch(`${origin}/api/idl-specs`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          slug: "ephemeral-rewire",
+          title: "Ephemeral Rewire",
+          mount: "navigator.ephemeralRewire",
+          transport: hostNameOn,
+          idl: "[Exposed=Window]\ninterface EphemeralRewire {\n  Promise<object> readStatus();\n};",
+          synthesize: true,
+          persist: false,
+        }),
+      });
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.ok, true);
+      assert.equal(data.verification?.ok, true);
+      assert.ok(data.resolvedTransports.includes(hostNameOn));
+      assert.equal(fs.existsSync(path.join(savedIdlDir, "ephemeral-rewire.json")), false);
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  } finally {
+    routerOn.closeAll();
+    routerOff.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 5. build.html includes inline host banner, proxy reset, and "auto" host mode
+  const buildHtmlSrc = fs.readFileSync(path.join(DEMOS_DIR, "build.html"), "utf8");
+  assert.match(buildHtmlSrc, /id="build-host-banner"/);
+  assert.match(buildHtmlSrc, /window\.api\.__reset\(\)/);
+  assert.match(buildHtmlSrc, /includeHostTransport:\s*includeHostChk\.checked\s*\?\s*"auto"\s*:\s*false/);
 });

@@ -2,9 +2,11 @@ import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { probeHostEnvironment } from "./host-environment.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -35,11 +37,25 @@ export const SAFE_CLI_ALLOWLIST = Object.freeze({
   linux: Object.freeze([
     "uname",
     "lscpu",
+    "lsblk",
+    "df",
+    "lspci",
+    "lsusb",
+    "sensors",
+    "hyprctl",
+    "bluetoothctl",
+    "wpctl",
+    "pactl",
     "upower",
     "gdbus",
     "pw-dump",
     "wayland-info",
     "timedatectl",
+    "localectl",
+    "hostnamectl",
+    "loginctl",
+    "brightnessctl",
+    "nmcli",
     "xdg-settings",
   ]),
 });
@@ -73,8 +89,17 @@ export const BLOCKED_CLI_BINS = Object.freeze([
 export const ALLOWED_PROCSYS_PREFIXES = Object.freeze([
   "/sys/class/thermal/",
   "/sys/class/power_supply/",
+  "/sys/class/hwmon/",
+  "/sys/class/backlight/",
+  "/sys/class/drm/",
+  "/sys/class/leds/",
+  "/sys/devices/system/cpu/cpufreq/",
   "/proc/loadavg",
   "/proc/meminfo",
+  "/proc/uptime",
+  "/proc/cpuinfo",
+  "/proc/stat",
+  "/proc/pressure/",
 ]);
 
 export const ALLOWED_DNS_RECORD_TYPES = Object.freeze(["A", "AAAA", "TXT", "MX"]);
@@ -306,6 +331,272 @@ function validateCliArgs(bin, argv) {
       break;
     }
 
+    case "hyprctl": {
+      let idx = 0;
+      if (firstLower === "-j" || firstLower === "--json") idx = 1;
+      const cmd = (cleanArgs[idx] || "").toLowerCase();
+      const allowedHypr = new Set([
+        "monitors",
+        "workspaces",
+        "activeworkspace",
+        "activewindow",
+        "clients",
+        "devices",
+        "version",
+        "systeminfo",
+        "layers",
+        "splash",
+        "binds",
+      ]);
+      if (!allowedHypr.has(cmd)) {
+        throw makeCodedError(
+          Error,
+          "CliNotAllowed",
+          `hyprctl only permits read-only queries (${[...allowedHypr].join(", ")}); got '${cmd || "<none>"}'`,
+        );
+      }
+      break;
+    }
+
+    case "bluetoothctl": {
+      const allowedBt = new Set(["list", "show", "devices", "info", "version"]);
+      if (!allowedBt.has(firstLower)) {
+        throw makeCodedError(
+          Error,
+          "CliNotAllowed",
+          `bluetoothctl only permits read-only queries (${[...allowedBt].join(", ")}); got '${first || "<none>"}'`,
+        );
+      }
+      break;
+    }
+
+    case "wpctl": {
+      const allowedWp = new Set(["status", "inspect", "get-volume"]);
+      if (!allowedWp.has(firstLower)) {
+        throw makeCodedError(
+          Error,
+          "CliNotAllowed",
+          `wpctl only permits read-only queries (status, inspect, get-volume); got '${first || "<none>"}'`,
+        );
+      }
+      break;
+    }
+
+    case "pactl": {
+      const allowedPa = new Set([
+        "info",
+        "list",
+        "stat",
+        "get-default-sink",
+        "get-default-source",
+        "get-sink-volume",
+        "get-sink-mute",
+        "get-source-volume",
+        "get-source-mute",
+      ]);
+      if (!allowedPa.has(firstLower)) {
+        throw makeCodedError(
+          Error,
+          "CliNotAllowed",
+          `pactl only permits read-only queries; got '${first || "<none>"}'`,
+        );
+      }
+      break;
+    }
+
+    case "loginctl": {
+      const allowedLogin = new Set([
+        "",
+        "list-sessions",
+        "show-session",
+        "session-status",
+        "list-seats",
+        "show-seat",
+      ]);
+      if (!allowedLogin.has(firstLower)) {
+        throw makeCodedError(
+          Error,
+          "CliNotAllowed",
+          `loginctl only permits read-only queries; got '${first}'`,
+        );
+      }
+      break;
+    }
+
+    case "hostnamectl": {
+      const allowedHostname = new Set(["", "status", "--json=short", "--json=pretty", "hostname"]);
+      if (!allowedHostname.has(firstLower)) {
+        throw makeCodedError(
+          Error,
+          "CliNotAllowed",
+          `hostnamectl only permits read-only queries; got '${first}'`,
+        );
+      }
+      break;
+    }
+
+    case "localectl": {
+      const allowedLocale = new Set(["", "status", "list-locales", "list-keymaps"]);
+      if (!allowedLocale.has(firstLower)) {
+        throw makeCodedError(
+          Error,
+          "CliNotAllowed",
+          `localectl only permits read-only queries; got '${first}'`,
+        );
+      }
+      break;
+    }
+
+    case "brightnessctl": {
+      const allowedFlags = new Set([
+        "info",
+        "i",
+        "get",
+        "g",
+        "max",
+        "m",
+        "-l",
+        "--list",
+        "-m",
+        "--machine-readable",
+        "-c",
+        "--class",
+        "-d",
+        "--device",
+      ]);
+      const valueFlags = new Set(["-c", "--class", "-d", "--device"]);
+      for (let i = 0; i < cleanArgs.length; i += 1) {
+        const token = cleanArgs[i];
+        const lower = token.toLowerCase();
+        if (!allowedFlags.has(lower)) {
+          throw makeCodedError(
+            Error,
+            "CliNotAllowed",
+            `brightnessctl only permits read-only queries; disallowed argument '${token}'`,
+          );
+        }
+        if (valueFlags.has(lower)) {
+          i += 1;
+          if (i >= cleanArgs.length || cleanArgs[i].startsWith("-")) {
+            throw makeCodedError(
+              Error,
+              "CliNotAllowed",
+              `brightnessctl flag '${token}' requires a class/device name`,
+            );
+          }
+        }
+      }
+      break;
+    }
+
+    case "nmcli": {
+      const lowerArgs = cleanArgs.map((a) => a.toLowerCase());
+      const forbiddenNm = new Set([
+        "connect",
+        "disconnect",
+        "up",
+        "down",
+        "modify",
+        "add",
+        "delete",
+        "set",
+        "reload",
+        "rescan",
+        "on",
+        "off",
+        "wifi",
+      ]);
+      if (lowerArgs.some((a) => forbiddenNm.has(a))) {
+        throw makeCodedError(Error, "CliNotAllowed", "nmcli only permits read-only status/show queries");
+      }
+      const allowedObjects = new Set(["general", "networking", "radio", "device"]);
+      const allowedActions = new Set(["status", "show", "hostname", "permissions", "connectivity"]);
+      const optWithVal = new Set(["-f", "--fields", "-g", "--get-values", "-c", "--colors"]);
+      const optNoVal = new Set(["-t", "--terse", "-p", "--pretty", "-m", "--mode"]);
+      let idx = 0;
+      while (idx < cleanArgs.length) {
+        const tok = cleanArgs[idx].toLowerCase();
+        if (optNoVal.has(tok)) {
+          idx += 1;
+        } else if (optWithVal.has(tok)) {
+          idx += 2;
+        } else {
+          break;
+        }
+      }
+      const obj = (cleanArgs[idx] || "").toLowerCase();
+      const act = (cleanArgs[idx + 1] || "").toLowerCase();
+      if (!allowedObjects.has(obj) || (act && !allowedActions.has(act))) {
+        throw makeCodedError(
+          Error,
+          "CliNotAllowed",
+          `nmcli only permits read-only queries on general/networking/radio/device (got '${obj || "<none>"} ${act}')`,
+        );
+      }
+      break;
+    }
+
+    case "lsblk": {
+      const allowedNoVal = new Set(["-J", "--json", "-d", "--nodeps", "-b", "--bytes", "-n", "--noheadings", "-p", "--paths", "-l", "--list", "-f", "--fs", "-a", "--all"]);
+      const allowedWithVal = new Set(["-o", "--output"]);
+      for (let i = 0; i < cleanArgs.length; i += 1) {
+        const tok = cleanArgs[i];
+        if (allowedNoVal.has(tok)) continue;
+        if (allowedWithVal.has(tok)) {
+          i += 1;
+          if (i >= cleanArgs.length || !/^[A-Za-z0-9_,+-]+$/.test(cleanArgs[i])) {
+            throw makeCodedError(Error, "CliNotAllowed", `lsblk flag '${tok}' requires a valid column list`);
+          }
+          continue;
+        }
+        if (tok.startsWith("--output=") && /^--output=[A-Za-z0-9_,+-]+$/.test(tok)) continue;
+        throw makeCodedError(Error, "CliNotAllowed", `lsblk argument '${tok}' is not allowlisted`);
+      }
+      break;
+    }
+
+    case "df": {
+      const allowedNoVal = new Set(["-h", "-k", "-m", "-B1", "-P", "-T", "-l", "/"]);
+      const allowedWithVal = new Set(["-x", "-t"]);
+      for (let i = 0; i < cleanArgs.length; i += 1) {
+        const tok = cleanArgs[i];
+        if (allowedNoVal.has(tok)) continue;
+        if (tok.startsWith("--output=") && /^--output=[A-Za-z0-9_,]+$/.test(tok)) continue;
+        if (allowedWithVal.has(tok)) {
+          i += 1;
+          if (i >= cleanArgs.length || !/^[A-Za-z0-9._-]+$/.test(cleanArgs[i])) {
+            throw makeCodedError(Error, "CliNotAllowed", `df flag '${tok}' requires a valid filesystem type`);
+          }
+          continue;
+        }
+        throw makeCodedError(Error, "CliNotAllowed", `df argument '${tok}' is not allowlisted`);
+      }
+      break;
+    }
+
+    case "lspci":
+    case "lsusb":
+    case "sensors": {
+      const allowedNoVal = new Set(["-j", "-u", "-f", "-v", "-vv", "-mm", "-nn", "-k", "-t", "-h", "--version"]);
+      const allowedWithVal = new Set(["-s", "-d"]);
+      for (let i = 0; i < cleanArgs.length; i += 1) {
+        const tok = cleanArgs[i];
+        if (allowedNoVal.has(tok)) continue;
+        if (allowedWithVal.has(tok)) {
+          i += 1;
+          if (i >= cleanArgs.length || !/^[A-Fa-f0-9:./-]+$/.test(cleanArgs[i])) {
+            throw makeCodedError(Error, "CliNotAllowed", `${lowerBin} flag '${tok}' requires a valid filter`);
+          }
+          continue;
+        }
+        if (tok === "-w" || tok === "--write" || tok.startsWith(">")) {
+          throw makeCodedError(Error, "CliNotAllowed", `${lowerBin} write operations are not permitted`);
+        }
+        throw makeCodedError(Error, "CliNotAllowed", `${lowerBin} argument '${tok}' is not allowlisted`);
+      }
+      break;
+    }
+
     default:
       break;
   }
@@ -393,11 +684,81 @@ export function redactNetworkPii(text) {
   return out;
 }
 
+const SENSITIVE_STATE_SEGMENT_RE = /(?:token|secret|key|auth|cred|cookie|password|oauth|session|private|\.env|agent-accounts)/i;
+const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+const MAX_REQUESTED_CLI = 16;
+const MAX_APPROVED_CLI_TIMEOUT_MS = 60_000;
+const MAX_APPROVED_CLI_ARG_BYTES = 16_384;
+const MAX_XDG_STATE_READ_BYTES = 32_768;
+const MAX_XDG_STATE_LIST = 64;
+
+export function validateRequestedCliList(bins) {
+  if (bins === undefined || bins === null) return Object.freeze([]);
+  if (!Array.isArray(bins)) {
+    throw makeCodedError(TypeError, "CliNotAllowed", "requestedCli must be an array of executable names");
+  }
+  if (bins.length > MAX_REQUESTED_CLI) {
+    throw makeCodedError(TypeError, "CliNotAllowed", `requestedCli exceeds maximum ${MAX_REQUESTED_CLI} binaries`);
+  }
+  const seen = new Set();
+  const out = [];
+  for (const raw of bins) {
+    const clean = normalizeBinName(raw);
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return Object.freeze(out);
+}
+
+function resolveRealCliBinary(binName, { env = process.env, fsImpl = fs } = {}) {
+  const home = String(env?.HOME || "").trim();
+  const pathDirs = String(env?.PATH || "")
+    .split(path.delimiter)
+    .map((d) => d.trim())
+    .filter(Boolean);
+  const dirs = [...new Set([
+    ...(home ? [path.join(home, ".local", "bin")] : []),
+    "/usr/local/bin",
+    "/usr/bin",
+    ...pathDirs,
+  ])];
+  const cleanHits = [];
+  const shimHits = [];
+  for (const dir of dirs) {
+    if (dir.includes("/agent-accounts/bin")) continue;
+    const candidate = path.join(dir, binName);
+    try {
+      const st = fsImpl.statSync(candidate);
+      if (!st.isFile()) continue;
+      if (typeof fsImpl.accessSync === "function") {
+        fsImpl.accessSync(candidate, fs.constants.X_OK);
+      }
+      if (dir.includes("/mise/shims") && st.size < 4096) {
+        try {
+          const content = fsImpl.readFileSync(candidate, "utf8");
+          const targetMatch = /\/mise\/installs\/[^\s"']+/g.exec(content);
+          if (targetMatch && !fsImpl.existsSync(targetMatch[0])) continue;
+        } catch {}
+        shimHits.push(candidate);
+      } else {
+        cleanHits.push(candidate);
+      }
+    } catch {}
+  }
+  return cleanHits[0] || shimHits[0] || binName;
+}
+
 export function createHostPrimitiveContext({
   transportName = "host-transport",
   platform = process.platform,
   arch = process.arch,
+  env = process.env,
   baseDir = DEFAULT_RUNTIME_TRANSPORTS_DIR,
+  xdgStateDir = undefined,
+  approvedCli = [],
+  fsImpl = fs,
   execImpl = execFileAsync,
   readFileImpl = fs.promises.readFile,
   dnsImpl = dns,
@@ -407,12 +768,29 @@ export function createHostPrimitiveContext({
   const osName = String(platform || process.platform);
   const archName = String(arch || process.arch);
 
+  const validatedApprovedCli = validateRequestedCliList(approvedCli);
+  const approvedCliSet = new Set(validatedApprovedCli);
+  const probedEnv = osName === process.platform && env === process.env && fsImpl === fs
+    ? probeHostEnvironment()
+    : null;
+
   const platformInfo = Object.freeze({
     os: osName,
     arch: archName,
     isDarwin: osName === "darwin",
     isWin32: osName === "win32",
     isLinux: osName === "linux",
+    distro: probedEnv?.distro || null,
+    desktop: probedEnv?.desktop?.compositor || "unknown",
+  });
+
+  const hostInfo = Object.freeze({
+    availableCli: Object.freeze([...(probedEnv?.installedAllowlistedCli || [])]),
+    availableProcSys: Object.freeze([...(probedEnv?.availableProcSys || [])]),
+    xdgStateNamespaces: Object.freeze([...(probedEnv?.xdgStateNamespaces || [])]),
+    distroCli: Object.freeze([...(probedEnv?.distroCli || [])]),
+    userBinCli: Object.freeze([...(probedEnv?.userBinCli || [])]),
+    subsystems: Object.freeze([...(probedEnv?.subsystems || [])]),
   });
 
   const resolvedBaseDir = path.resolve(String(baseDir || DEFAULT_RUNTIME_TRANSPORTS_DIR));
@@ -422,6 +800,14 @@ export function createHostPrimitiveContext({
   }
   const stateFilePath = path.join(transportRootDir, "state.json");
   const jailRootDir = path.join(transportRootDir, "files");
+  const defaultHome = String(env?.HOME || "").trim() || os.homedir();
+  const effectiveXdgStateRoot = path.resolve(
+    String(
+      xdgStateDir !== undefined
+        ? xdgStateDir
+        : env?.XDG_STATE_HOME || path.join(defaultHome, ".local", "state"),
+    ),
+  );
 
   // Closure-private per-origin P-256 ECDSA keypairs (private keys are never returned).
   const originKeys = new Map();
@@ -877,10 +1263,152 @@ export function createHostPrimitiveContext({
     },
   });
 
+  function resolveXdgStatePath(rel, { allowRoot = false } = {}) {
+    const raw = typeof rel === "string" ? rel.trim() : "";
+    if (!raw && allowRoot) {
+      return { target: effectiveXdgStateRoot, cleanRel: "" };
+    }
+    if (!raw) {
+      throw makeCodedError(Error, "PathEscapeError", "xdgState path must be a non-empty relative path");
+    }
+    const normalizedPosix = raw.replace(/\\/g, "/");
+    if (
+      normalizedPosix.includes("\0") ||
+      normalizedPosix.startsWith("/") ||
+      /^[A-Za-z]:/.test(normalizedPosix)
+    ) {
+      throw makeCodedError(Error, "PathEscapeError", `Path '${rel}' must be relative inside XDG_STATE_HOME`);
+    }
+    const segments = normalizedPosix.split("/").filter(Boolean);
+    for (const seg of segments) {
+      if (seg === "..") {
+        throw makeCodedError(Error, "PathEscapeError", `Parent traversal '..' is forbidden in xdgState path '${rel}'`);
+      }
+      if (SENSITIVE_STATE_SEGMENT_RE.test(seg)) {
+        throw makeCodedError(
+          Error,
+          "PathEscapeError",
+          `Sensitive path segment '${seg}' is blocked inside xdgState`,
+        );
+      }
+    }
+    const target = path.resolve(effectiveXdgStateRoot, normalizedPosix);
+    if (!isWithinDir(effectiveXdgStateRoot, target)) {
+      throw makeCodedError(Error, "PathEscapeError", `Path '${rel}' escapes XDG_STATE_HOME`);
+    }
+    if (fsImpl.existsSync(effectiveXdgStateRoot)) {
+      const realRoot = fsImpl.realpathSync(effectiveXdgStateRoot);
+      if (fsImpl.existsSync(target)) {
+        const realTarget = fsImpl.realpathSync(target);
+        if (realTarget !== realRoot && !isWithinDir(realRoot, realTarget)) {
+          throw makeCodedError(Error, "PathEscapeError", `Symlink '${rel}' escapes XDG_STATE_HOME`);
+        }
+      }
+    }
+    const cleanRel = path.relative(effectiveXdgStateRoot, target).split(path.sep).join("/");
+    return { target, cleanRel };
+  }
+
+  const xdgState = Object.freeze({
+    list(relDir = "") {
+      const { target } = resolveXdgStatePath(relDir, { allowRoot: true });
+      if (!fsImpl.existsSync(target)) return [];
+      const entries = fsImpl.readdirSync(target, { withFileTypes: true });
+      return entries
+        .map((e) => (typeof e === "string" ? e : String(e?.name || "")))
+        .filter((name) => name && !name.startsWith(".") && !SENSITIVE_STATE_SEGMENT_RE.test(name))
+        .sort()
+        .slice(0, MAX_XDG_STATE_LIST);
+    },
+    readText(relPath) {
+      const { target } = resolveXdgStatePath(relPath, { allowRoot: false });
+      const buf = fsImpl.readFileSync(target);
+      const rawText = capUtf8Bytes(buf, MAX_XDG_STATE_READ_BYTES);
+      return redactNetworkPii(rawText).replace(EMAIL_RE, "[REDACTED_EMAIL]");
+    },
+  });
+
+  async function runApprovedCli(bin, argv = [], opts = {}) {
+    const cleanBin = normalizeBinName(bin);
+    if (!approvedCliSet.has(cleanBin)) {
+      throw makeCodedError(
+        Error,
+        "CliNotAllowed",
+        `Binary '${cleanBin}' is not approved for '${safeName}'. Declare it in requestedCli and obtain user approval before mounting.`,
+      );
+    }
+    if (!Array.isArray(argv)) {
+      throw makeCodedError(Error, "CliNotAllowed", "CLI argv must be an array of strings");
+    }
+    if (argv.length > MAX_CLI_ARGS) {
+      throw makeCodedError(Error, "CliNotAllowed", `CLI argv exceeds maximum ${MAX_CLI_ARGS} arguments`);
+    }
+    let totalBytes = 0;
+    const cleanArgv = argv.map((arg) => {
+      if (typeof arg !== "string") {
+        throw makeCodedError(Error, "CliNotAllowed", "Every CLI argument must be a string");
+      }
+      if (arg.includes("\0")) {
+        throw makeCodedError(Error, "CliNotAllowed", "CLI argument contains null byte");
+      }
+      totalBytes += Buffer.byteLength(arg, "utf8");
+      return arg;
+    });
+    if (totalBytes > MAX_APPROVED_CLI_ARG_BYTES) {
+      throw makeCodedError(
+        Error,
+        "CliNotAllowed",
+        `CLI argv total bytes (${totalBytes}) exceeds ${MAX_APPROVED_CLI_ARG_BYTES} byte limit`,
+      );
+    }
+
+    const requestedTimeout = Number(opts?.timeoutMs ?? opts?.timeout ?? 30_000);
+    const timeout = Number.isFinite(requestedTimeout)
+      ? Math.max(50, Math.min(MAX_APPROVED_CLI_TIMEOUT_MS, requestedTimeout))
+      : 30_000;
+
+    const resolvedBin = osName === "linux" && execImpl === execFileAsync
+      ? resolveRealCliBinary(cleanBin, { env, fsImpl })
+      : cleanBin;
+
+    const isolateCwd = opts?.isolatedCwd !== false;
+    let tempCwd = null;
+    try {
+      if (isolateCwd && execImpl === execFileAsync) {
+        tempCwd = fs.mkdtempSync(path.join(os.tmpdir(), "spec-approved-cli-"));
+      }
+      const rawResult = await execImpl(resolvedBin, cleanArgv, {
+        ...(tempCwd ? { cwd: tempCwd } : {}),
+        timeout,
+        maxBuffer: MAX_CLI_STDOUT_BYTES,
+        shell: false,
+        windowsHide: true,
+      });
+      const rawStdout = typeof rawResult === "string" ? rawResult : rawResult?.stdout ?? "";
+      const rawStderr = typeof rawResult === "string" ? "" : rawResult?.stderr ?? "";
+      return {
+        ok: true,
+        bin: cleanBin,
+        argv: [...cleanArgv],
+        stdout: capUtf8Bytes(rawStdout, MAX_CLI_STDOUT_BYTES),
+        stderr: capUtf8Bytes(rawStderr, MAX_CLI_STDOUT_BYTES),
+      };
+    } finally {
+      if (tempCwd) {
+        try {
+          fs.rmSync(tempCwd, { recursive: true, force: true });
+        } catch {}
+      }
+    }
+  }
+
   return Object.freeze({
     platform: platformInfo,
+    host: hostInfo,
     runAllowlistedCli,
+    runApprovedCli,
     readProcSys,
+    xdgState,
     dns: dnsKit,
     state,
     jailFs,

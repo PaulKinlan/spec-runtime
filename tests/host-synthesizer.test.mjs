@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
+import { formatHostEnvironmentForPrompt, probeHostEnvironment } from "../src/host-environment.js";
 import {
   ALLOWED_DNS_RECORD_TYPES,
   ALLOWED_PROCSYS_PREFIXES,
@@ -13,6 +14,7 @@ import {
   DEFAULT_RUNTIME_TRANSPORTS_DIR,
   redactNetworkPii,
   SAFE_CLI_ALLOWLIST,
+  validateRequestedCliList,
 } from "../src/host-primitives.js";
 import {
   auditHostTransportSource,
@@ -682,5 +684,188 @@ describe("Wave 7A: host-synthesizer", () => {
       input: moduleCode,
       encoding: "utf8",
     });
+  });
+
+  it("probeHostEnvironment discovers distro CLIs, user CLIs, XDG state namespaces, and expanded Linux hardware primitives generically", async () => {
+    const dirEntries = {
+      "/usr/bin": ["hyprctl", "sensors", "mydistro-status", "bash"],
+      "/home/u/.local/bin": ["my-agent-cli", "python3"],
+      "/home/u/.local/state": [
+        { name: "mydistro", isDirectory: () => true },
+        { name: "secrets", isDirectory: () => true },
+      ],
+      "/home/u/.local/state/mydistro": [
+        { name: "agents", isDirectory: () => true },
+        { name: "auth", isDirectory: () => true },
+      ],
+      "/home/u/.local/state/mydistro/agents": [
+        { name: "usage", isDirectory: () => true },
+      ],
+      "/home/u/.config": [
+        { name: "hypr", isDirectory: () => true },
+        { name: "keyring", isDirectory: () => true },
+      ],
+      "/sys/class/hwmon/": ["hwmon0", "hwmon1"],
+    };
+    const mockFs = {
+      existsSync: (p) =>
+        [
+          "/etc/os-release",
+          "/usr/bin",
+          "/home/u/.local/bin",
+          "/home/u/.local/state",
+          "/home/u/.config",
+          "/sys/class/hwmon/",
+          "/sys/class/backlight/",
+          "/proc/pressure/",
+        ].includes(p),
+      readFileSync: () => 'NAME="MyDistro"\nPRETTY_NAME="MyDistro"\nID=mydistro\nID_LIKE=arch\nVERSION_ID="1.0"\n',
+      readdirSync: (p) => dirEntries[p] || [],
+      statSync: (p) => ({
+        isFile: () => ["/usr/bin/hyprctl", "/usr/bin/sensors", "/usr/bin/mydistro-status", "/usr/bin/bash", "/home/u/.local/bin/my-agent-cli", "/home/u/.local/bin/python3"].includes(p),
+        isDirectory: () => !p.includes("my-agent-cli") && !p.includes("mydistro-status"),
+      }),
+      accessSync: () => {},
+    };
+
+    const info = probeHostEnvironment({
+      platform: "linux",
+      arch: "x64",
+      env: { HOME: "/home/u", HYPRLAND_INSTANCE_SIGNATURE: "sig", WAYLAND_DISPLAY: "wayland-1", PATH: "/usr/bin" },
+      fsImpl: mockFs,
+      execPathDirs: ["/usr/bin"],
+    });
+    assert.equal(info.distro.id, "mydistro");
+    assert.equal(info.desktop.compositor, "Hyprland");
+    assert.equal(info.desktop.sessionType, "wayland");
+    assert.ok(info.installedAllowlistedCli.includes("hyprctl"));
+    assert.ok(info.installedAllowlistedCli.includes("sensors"));
+    assert.deepEqual(info.distroCli, ["mydistro-status"]);
+    assert.deepEqual(info.userBinCli, ["my-agent-cli"]);
+    assert.ok(info.xdgStateNamespaces.includes("mydistro"));
+    assert.ok(info.xdgStateNamespaces.includes("mydistro/agents"));
+    assert.equal(info.xdgStateNamespaces.some((n) => /auth|secret/i.test(n)), false);
+    assert.ok(info.xdgConfigNamespaces.includes("hypr"));
+    assert.equal(info.xdgConfigNamespaces.some((n) => /keyring/i.test(n)), false);
+
+    const promptText = formatHostEnvironmentForPrompt(info);
+    assert.match(promptText, /MyDistro/);
+    assert.match(promptText, /Hyprland/);
+    assert.match(promptText, /mydistro-status/);
+    assert.match(promptText, /my-agent-cli/);
+    assert.match(promptText, /mydistro\/agents/);
+
+    // Verify expanded Linux allowlist & strict read-only validation
+    const linuxCalls = [];
+    const xdgRoot = makeTempDir();
+    fs.mkdirSync(path.join(xdgRoot, "mydistro", "usage"), { recursive: true });
+    fs.writeFileSync(
+      path.join(xdgRoot, "mydistro", "usage", "demo.json"),
+      JSON.stringify({ id: "demo", accountName: "user@example.com", ip: "192.168.1.25" }),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(xdgRoot, "mydistro", "auth.json"), '{"token":"nope"}', "utf8");
+
+    const ctx = createHostPrimitiveContext({
+      transportName: "host-linux-probe",
+      platform: "linux",
+      baseDir: makeTempDir(),
+      xdgStateDir: xdgRoot,
+      approvedCli: ["my-agent-cli"],
+      execImpl: async (bin, argv) => {
+        linuxCalls.push({ bin, argv });
+        return { stdout: "ok", stderr: "" };
+      },
+      readFileImpl: async () => "44000\n",
+    });
+
+    await ctx.runAllowlistedCli("hyprctl", ["-j", "monitors"]);
+    await ctx.runAllowlistedCli("sensors", ["-j"]);
+    await ctx.runAllowlistedCli("nmcli", ["-t", "general", "status"]);
+    await ctx.runAllowlistedCli("brightnessctl", ["-m"]);
+    assert.equal(linuxCalls.length, 4);
+
+    const blockedInvocations = [
+      ["hyprctl", ["dispatch", "exec", "xterm"]],
+      ["nmcli", ["device", "disconnect", "wlan0"]],
+      ["brightnessctl", ["set", "50%"]],
+      ["bluetoothctl", ["pair", "AA:BB:CC:DD:EE:FF"]],
+      ["wpctl", ["set-volume", "@DEFAULT_AUDIO_SINK@", "1.0"]],
+    ];
+    for (const [bin, argv] of blockedInvocations) {
+      await assert.rejects(
+        () => ctx.runAllowlistedCli(bin, argv),
+        (err) => err?.code === "CliNotAllowed",
+        `Expected CliNotAllowed for ${bin} ${argv.join(" ")}`,
+      );
+    }
+
+    // Verify ctx.xdgState: reads normal JSON with email/IP redaction and blocks secrets & traversal
+    assert.deepEqual(ctx.xdgState.list("mydistro"), ["usage"]);
+    const stateText = ctx.xdgState.readText("mydistro/usage/demo.json");
+    assert.equal(stateText.includes("user@example.com"), false);
+    assert.equal(stateText.includes("192.168.1.25"), false);
+    assert.match(stateText, /\[REDACTED_EMAIL\]/);
+    assert.match(stateText, /\[REDACTED_IPV4\]/);
+    assert.throws(() => ctx.xdgState.readText("mydistro/auth.json"), (e) => e?.code === "PathEscapeError");
+    assert.throws(() => ctx.xdgState.readText("../etc/passwd"), (e) => e?.code === "PathEscapeError");
+
+    // Verify ctx.runApprovedCli & validateRequestedCliList
+    await ctx.runApprovedCli("my-agent-cli", ["-p", "hello"]);
+    assert.equal(linuxCalls.at(-1).bin, "my-agent-cli");
+    await assert.rejects(
+      () => ctx.runApprovedCli("unapproved-tool", []),
+      (e) => e?.code === "CliNotAllowed",
+    );
+    for (const forbidden of ["bash", "sh", "curl", "python3", "node"]) {
+      assert.throws(() => validateRequestedCliList([forbidden]), (e) => e?.code === "CliNotAllowed");
+    }
+
+    assert.equal((await ctx.readProcSys("/sys/class/hwmon/hwmon0/temp1_input")).trim(), "44000");
+    assert.equal((await ctx.readProcSys("/sys/class/backlight/intel_backlight/brightness")).trim(), "44000");
+    assert.equal((await ctx.readProcSys("/proc/pressure/cpu")).trim(), "44000");
+
+    // Verify a custom Linux hardware transport declaring requestedCli passes 3-OS verification (darwin, win32, linux)
+    const linuxHwManifest = {
+      name: "host-linux-thermals",
+      requestedCli: ["my-agent-cli"],
+      code: `(ctx) => ({
+        name: "host-linux-thermals",
+        schemaVersion: 1,
+        description: "Reads Linux sensors, hyprctl monitors, hwmon nodes, and an approved CLI with graceful fallback.",
+        requestedCli: ["my-agent-cli"],
+        methods: ["readSnapshot"],
+        schemaText: 'call("host-linux-thermals", "readSnapshot", {}) -> Promise<object>',
+        async call(method) {
+          if (method !== "readSnapshot") throw new TypeError("bad method");
+          if (ctx.platform.isLinux) {
+            try {
+              const s = await ctx.runAllowlistedCli("sensors", ["-j"]);
+              const m = await ctx.runAllowlistedCli("hyprctl", ["-j", "monitors"]);
+              const hw = await ctx.readProcSys("/sys/class/hwmon/hwmon0/temp1_input");
+              const c = await ctx.runApprovedCli("my-agent-cli", ["--version"]);
+              return { ok: true, source: "linux-hw", hasSensors: Boolean(s.stdout), hasMonitors: Boolean(m.stdout), hw: hw.trim(), cliOk: c.ok };
+            } catch {
+              return { ok: true, source: "linux-fallback" };
+            }
+          }
+          return { ok: true, source: "non-linux-fallback" };
+        },
+      })`,
+    };
+    const ver = await verifyHostTransport(linuxHwManifest);
+    assert.equal(ver.ok, true, ver.error || "Expected 3-OS verification pass");
+    assert.deepEqual(ver.requestedCli, ["my-agent-cli"]);
+    assert.equal(ver.platformResults.linux.nominalResults.readSnapshot.source, "linux-hw");
+    assert.equal(ver.platformResults.linux.fallbackResults.readSnapshot.source, "linux-fallback");
+
+    // Reject a transport whose requestedCli tries to pull in a shell
+    const badManifest = {
+      ...linuxHwManifest,
+      requestedCli: ["bash"],
+    };
+    const badVer = await verifyHostTransport(badManifest);
+    assert.equal(badVer.ok, false);
+    assert.match(badVer.error, /CliNotAllowed/);
   });
 });

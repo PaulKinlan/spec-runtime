@@ -13,90 +13,87 @@
       <header class="wb-topbar" id="wb-topbar"></header>
       <div class="wb-stage">
         <main class="wb-main wb-main-ide">
-          <details class="wb-flow-compact" id="wb-flow-details">
-            <summary>
-              <span class="wb-flow-badge">Start Here -> Build</span>
-              <span class="wb-flow-summary">Describe any Web API or OS/device capability to synthesize WebIDL, Prose, SRI &lt;link&gt;, Lazy &lt;link&gt;, Zero-Spec Proxy, Host Transport, and a live playable app.</span>
-            </summary>
-            <div class="wb-flow-body">
-              <p><code>POST /api/build-suite</code> compiles one capability prompt into every declarative &amp; programmatic runtime format: inline WebIDL, natural-language prose, SRI-pinned external <code>.spec</code>, lazy <code>&lt;link rel="spec"&gt;</code>, zero-spec <code>window.api.*</code> proxy, an optional <code>node:vm</code>-audited <code>host-*</code> transport bridge, and an interactive preview app.</p>
-            </div>
-          </details>
-
           <section class="build-hero" aria-label="Capability Suite Composer">
             <div class="build-hero-head">
               <div class="inline" style="flex-wrap:wrap">
-                <h1 style="margin:0;font-size:1.15rem">Build a Capability Suite</h1>
+                <h1 style="margin:0;font-size:1.1rem">Build Capability</h1>
                 <button type="button" class="wb-help-btn" popovertarget="help-build-suite" aria-label="How Capability Suite Builder works">?</button>
               </div>
               <div class="inline" style="flex-wrap:wrap">
                 <span class="badge" id="build-status">Idle</span>
                 <span class="badge" id="build-provider-badge">Ready</span>
+                <span class="badge" id="build-host-env-badge">Host: local</span>
               </div>
             </div>
 
             <div class="wb-help-popover" id="help-build-suite" popover="auto">
-              <h4>Start Here -&gt; Build (All Formats + Host Bridge)</h4>
-              <p class="muted" style="margin:0 0 0.45rem 0;font-size:0.84rem">Type or dictate what browser capability you want to prototype. The server runs a 5-stage pipeline:</p>
+              <h2 style="margin:0 0 0.45rem 0;font-size:0.95rem">How Build Capability Works</h2>
+              <p class="muted" style="margin:0 0 0.45rem 0;font-size:0.84rem">Describe a browser API or OS/device capability. The server compiles all 5 formats, synthesizes a verified shim, and mounts a playable preview:</p>
               <ol style="margin:0;padding-left:1.2rem;font-size:0.83rem;line-height:1.45">
                 <li>Draft a validated WebIDL contract matched against mounted host transports.</li>
-                <li>When needed, synthesize and audit a <code>host-*</code> Node module across macOS, Linux, and Windows dry runs.</li>
-                <li>Generate all 5 HTML integration modes (Inline WebIDL, Prose, SRI Link, Lazy Link, Zero-Spec Proxy).</li>
-                <li>Synthesize and verify the browser JS shim inside an isolated <code>node:vm</code> contract sandbox.</li>
-                <li>Generate a zero-DOM-sink interactive demo and mount the API live in this page.</li>
+                <li>When needed, synthesize and audit a <code>host-*</code> Node bridge across macOS, Linux, and Windows dry runs.</li>
+                <li>Generate Inline WebIDL, Prose, SRI Link, Lazy Link, and Zero-Spec Proxy variants.</li>
+                <li>Synthesize and verify the browser JS shim in an isolated <code>node:vm</code> sandbox.</li>
+                <li>Build a theme-matched interactive app you can run inline, expand full-screen, or pop out into a standalone window.</li>
               </ol>
             </div>
 
-            <label for="build-prompt" class="sr-only">Describe the Web API or capability to build</label>
-            <textarea id="build-prompt" class="build-prompt-input" placeholder="Describe the API you want (e.g. 'Monitor Mac thermal throttling and battery discharge rate on navigator.powerGuard and pulse a subtle haptic alert when pressure hits serious')."></textarea>
-
-            <div class="build-starters-row">
-              <span class="muted" style="font-size:0.82rem">Starters:</span>
-              <button type="button" class="studio-template-btn" data-prompt="Expose Mac thermal throttling and battery discharge state on navigator.powerGuard with start() and reading events.">Battery thermal monitor</button>
-              <button type="button" class="studio-template-btn" data-prompt="Provide low-latency trackpad detent feedback on navigator.haptics with tap(pattern) and pulse patterns for UI sliders.">Haptic slider detents</button>
-              <button type="button" class="studio-template-btn" data-prompt="Discover local network HTTP and AirPlay services with redacted IP addresses on navigator.localServices.">mDNS device discovery</button>
-              <button type="button" class="studio-template-btn" data-prompt="Expose ambient lux level buckets and contrast preset recommendations on navigator.roomLight with reading change events.">Room light reader mode</button>
-              <button type="button" class="studio-template-btn" data-prompt="Provide offline on-device text classification and keyword scoring on navigator.localClassifier within an 8KB input budget.">Local AI text triage</button>
-            </div>
-
-            <div class="build-controls-row">
-              <div class="build-controls-options">
-                <label class="inline" style="font-size:0.84rem">
-                  <span>Transport:</span>
-                  <select id="build-transport-pref" aria-label="Preferred host transport">
-                    <button type="button"><selectedcontent></selectedcontent></button>
-                    <option value="auto" aria-label="auto — match from description">
-                      <span class="wb-opt-body">
-                        <span class="wb-opt-main"><span class="wb-opt-title wb-opt-mono">auto</span><span class="wb-opt-tag">Auto</span></span>
-                        <span class="wb-opt-sep" aria-hidden="true"> — </span>
-                        <span class="wb-opt-desc">Match host transport automatically from prompt</span>
-                      </span>
-                    </option>
-                    <option value="pure-js" aria-label="pure-js — browser only">
-                      <span class="wb-opt-body">
-                        <span class="wb-opt-main"><span class="wb-opt-title wb-opt-mono">pure-js</span><span class="wb-opt-tag">Sandbox</span></span>
-                        <span class="wb-opt-sep" aria-hidden="true"> — </span>
-                        <span class="wb-opt-desc">Browser-only primitive with no Node host RPC</span>
-                      </span>
-                    </option>
-                  </select>
-                </label>
-                <label class="inline" style="font-size:0.84rem">
-                  <input type="checkbox" id="build-include-host" checked>
-                  <span>Synthesize <code>host-*</code> bridge if needed</span>
-                </label>
-                <label class="inline" style="font-size:0.84rem">
-                  <input type="checkbox" id="build-save-studio" checked>
-                  <span>Save to WebIDL Studio</span>
-                </label>
-              </div>
-              <div class="inline" style="flex-wrap:wrap">
-                <button type="button" id="btn-build-mic" class="build-mic-btn wb-btn-sm" title="Dictate prompt with Web SpeechRecognition">Mic Dictate</button>
-                <button type="button" id="btn-build-suite" class="primary">Build All Modes</button>
+            <div class="build-compose-row">
+              <label for="build-prompt" class="sr-only">Describe the Web API or capability to build</label>
+              <textarea id="build-prompt" class="build-prompt-input" placeholder="Describe the API you want (Cmd/Ctrl+Enter to build)..."></textarea>
+              <div class="build-compose-actions">
+                <button type="button" id="btn-build-suite" class="primary">Build</button>
+                <button type="button" id="btn-build-mic" class="build-mic-btn wb-btn-sm" title="Dictate prompt with Web SpeechRecognition">Mic</button>
               </div>
             </div>
 
-            <div class="studio-progress-strip" id="build-stages" aria-label="Build pipeline stages">
+            <div class="build-sub-row">
+              <div class="build-starters-row">
+                <span class="muted" style="font-size:0.8rem">Try:</span>
+                <button type="button" class="studio-template-btn" data-prompt="Expose Mac thermal throttling and battery discharge state on navigator.powerGuard with start() and reading events.">Thermal &amp; battery</button>
+                <button type="button" class="studio-template-btn" data-prompt="Provide low-latency trackpad detent feedback on navigator.haptics with tap(pattern) and pulse patterns for UI sliders.">Haptics</button>
+                <button type="button" class="studio-template-btn" data-prompt="Discover local network HTTP and AirPlay services with redacted IP addresses on navigator.localServices.">mDNS discovery</button>
+                <button type="button" class="studio-template-btn" data-prompt="Expose ambient lux level buckets and contrast preset recommendations on navigator.roomLight with reading change events.">Ambient light</button>
+              </div>
+
+              <details class="build-config-details" id="build-config-details">
+                <summary id="build-config-summary">Options · auto transport</summary>
+                <div class="build-controls-row">
+                  <div class="build-controls-options">
+                    <label class="inline" style="font-size:0.84rem">
+                      <span>Transport:</span>
+                      <select id="build-transport-pref" aria-label="Preferred host transport">
+                        <button type="button"><selectedcontent></selectedcontent></button>
+                        <option value="auto" aria-label="auto — match from description">
+                          <span class="wb-opt-body">
+                            <span class="wb-opt-main"><span class="wb-opt-title wb-opt-mono">auto</span><span class="wb-opt-tag">Auto</span></span>
+                            <span class="wb-opt-sep" aria-hidden="true"> — </span>
+                            <span class="wb-opt-desc">Match host transport automatically from prompt</span>
+                          </span>
+                        </option>
+                        <option value="pure-js" aria-label="pure-js — browser only">
+                          <span class="wb-opt-body">
+                            <span class="wb-opt-main"><span class="wb-opt-title wb-opt-mono">pure-js</span><span class="wb-opt-tag">Sandbox</span></span>
+                            <span class="wb-opt-sep" aria-hidden="true"> — </span>
+                            <span class="wb-opt-desc">Browser-only primitive with no Node host RPC</span>
+                          </span>
+                        </option>
+                      </select>
+                    </label>
+                    <label class="inline" style="font-size:0.84rem">
+                      <input type="checkbox" id="build-include-host" checked>
+                      <span>Synthesize <code>host-*</code> bridge if needed</span>
+                    </label>
+                    <label class="inline" style="font-size:0.84rem">
+                      <input type="checkbox" id="build-save-studio" checked>
+                      <span>Save to WebIDL Studio</span>
+                    </label>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <div class="studio-progress-strip" id="build-stages" aria-label="Build pipeline stages" hidden>
               <span class="studio-step" data-stage="1">1. WebIDL Draft</span>
               <span class="studio-step" data-stage="2">2. Host Transport</span>
               <span class="studio-step" data-stage="3">3. Spec Formats</span>
@@ -105,94 +102,121 @@
             </div>
           </section>
 
-          <section class="studio-ide-workspace" aria-label="Generated Suite Contracts and Live Preview">
-            <!-- Left Pane: 7 Generated Modes & Contracts -->
+          <section class="studio-ide-workspace build-workspace" aria-label="Live Preview and Generated Suite Contracts">
+            <!-- Primary Pane: Full-Height Live Preview -->
+            <div class="studio-ide-pane build-preview-pane" id="build-right-pane">
+              <div class="studio-ide-pane-head">
+                <div class="build-seg-group" role="group" aria-label="Preview mode">
+                  <button type="button" class="studio-tab active" id="build-preview-mode-spec" aria-pressed="true">Spec App</button>
+                  <button type="button" class="studio-tab" id="build-preview-mode-proxy" aria-pressed="false">Zero-Spec Proxy</button>
+                </div>
+                <div class="studio-actions">
+                  <span class="badge build-preview-status" id="build-preview-status">Waiting</span>
+                  <button type="button" class="primary wb-btn-sm" id="btn-run-preview" disabled>Run</button>
+                  <button type="button" class="wb-btn-sm" id="btn-expand-preview" disabled title="Expand preview full-viewport">Expand</button>
+                  <button type="button" class="wb-btn-sm" id="btn-popout-preview" disabled title="Pop preview out into a standalone window">Pop Out ↗</button>
+                  <button type="button" class="wb-btn-sm" id="btn-download-html" disabled title="Download standalone HTML file">Download</button>
+                </div>
+              </div>
+
+              <div id="build-host-banner" class="build-host-banner" role="status" aria-live="polite" hidden>
+                <div class="build-host-banner-info">
+                  <span class="badge" id="build-host-banner-badge">Host Bridge</span>
+                  <span id="build-host-banner-text" class="build-host-banner-text"></span>
+                </div>
+                <div class="studio-actions">
+                  <button type="button" class="primary wb-btn-sm" id="btn-banner-approve-host" hidden>Approve, Hot-Mount &amp; Wire Shim</button>
+                  <button type="button" class="wb-btn-sm" id="btn-banner-inspect-host">Inspect Host</button>
+                </div>
+              </div>
+
+              <div class="studio-ide-pane-body build-preview-body">
+                <iframe id="build-preview-frame" class="studio-ide-preview-frame" title="Built Capability Live Preview" sandbox="allow-scripts allow-same-origin allow-popups"></iframe>
+              </div>
+
+              <details class="build-console-drawer" id="build-console-drawer">
+                <summary>
+                  <span>Console</span>
+                  <span class="build-console-summary-text" id="build-console-summary">Ready</span>
+                </summary>
+                <pre id="build-console" class="studio-output">Ready. Build a capability suite or edit App Code and press Cmd/Ctrl+Enter.</pre>
+              </details>
+            </div>
+
+            <!-- Secondary Pane: Tabbed Contracts & App Editor -->
             <div class="studio-ide-pane" id="build-left-pane">
               <div class="studio-ide-pane-head build-pane-head">
-                <div class="build-variant-tabs" role="tablist" aria-label="Generated capability artifacts">
-                  <button type="button" role="tab" class="studio-tab active" data-variant-tab="webidl" aria-selected="true">Inline WebIDL</button>
-                  <button type="button" role="tab" class="studio-tab" data-variant-tab="prose" aria-selected="false">Inline Prose</button>
-                  <button type="button" role="tab" class="studio-tab" data-variant-tab="sriLink" aria-selected="false">SRI &lt;link&gt;</button>
-                  <button type="button" role="tab" class="studio-tab" data-variant-tab="lazySpec" aria-selected="false">Lazy &lt;link&gt;</button>
-                  <button type="button" role="tab" class="studio-tab" data-variant-tab="proxy" aria-selected="false">Zero-Spec Proxy</button>
-                  <button type="button" role="tab" class="studio-tab" data-variant-tab="hostTransport" aria-selected="false">Host Transport</button>
-                  <button type="button" role="tab" class="studio-tab" data-variant-tab="shim" aria-selected="false">Verified Shim</button>
-                </div>
-
-                <div class="build-meta-row">
-                  <div id="build-variant-meta" class="build-meta-text">No suite built yet. Enter a capability prompt above and click Build All Modes.</div>
-                  <div class="build-seg-group" id="build-source-toggle" role="group" aria-label="Source view mode">
-                    <button type="button" class="studio-tab active" id="btn-view-contract" aria-pressed="true">Spec / Contract</button>
-                    <button type="button" class="studio-tab" id="btn-view-fullhtml" aria-pressed="false">Full HTML Page</button>
+                <div class="build-side-head">
+                  <div class="build-seg-group" role="tablist" aria-label="Inspector view">
+                    <button type="button" role="tab" class="studio-tab active" data-side-mode="contracts" aria-selected="true">Contracts &amp; Host</button>
+                    <button type="button" role="tab" class="studio-tab" data-side-mode="editor" aria-selected="false">Edit App</button>
                   </div>
-                </div>
-
-                <div class="build-decl-bar" id="build-decl-bar">
-                  <code id="build-decl-code" class="build-decl-code">Declaration tag appears here after building.</code>
-                  <button type="button" class="wb-btn-sm" id="btn-copy-decl" disabled>Copy Tag</button>
+                  <div class="studio-actions">
+                    <button type="button" class="wb-btn-sm" id="btn-open-studio" disabled>Studio</button>
+                    <button type="button" class="wb-btn-sm" id="btn-open-ide" disabled>Live IDE</button>
+                  </div>
                 </div>
               </div>
 
               <div class="studio-ide-pane-body">
-                <div id="build-host-panel" class="build-host-panel" hidden>
-                  <div class="row-between">
-                    <strong id="build-host-title" style="font-size:0.88rem">Host Transport Bridge</strong>
-                    <span class="badge" id="build-host-badge">Not drafted</span>
+                <!-- Contracts & Host View -->
+                <div class="build-side-section" id="build-contracts-section">
+                  <div class="build-variant-tabs" role="tablist" aria-label="Generated capability artifacts">
+                    <button type="button" role="tab" class="studio-tab active" data-variant-tab="webidl" aria-selected="true">WebIDL</button>
+                    <button type="button" role="tab" class="studio-tab" data-variant-tab="prose" aria-selected="false">Prose</button>
+                    <button type="button" role="tab" class="studio-tab" data-variant-tab="sriLink" aria-selected="false">SRI &lt;link&gt;</button>
+                    <button type="button" role="tab" class="studio-tab" data-variant-tab="lazySpec" aria-selected="false">Lazy &lt;link&gt;</button>
+                    <button type="button" role="tab" class="studio-tab" data-variant-tab="proxy" aria-selected="false">Proxy</button>
+                    <button type="button" role="tab" class="studio-tab" data-variant-tab="hostTransport" aria-selected="false">Host</button>
+                    <button type="button" role="tab" class="studio-tab" data-variant-tab="shim" aria-selected="false">Shim</button>
                   </div>
-                  <p id="build-host-summary" class="muted" style="margin:0;font-size:0.82rem"></p>
-                  <ul id="build-host-checks" style="margin:0;padding-left:1.15rem;font-size:0.8rem"></ul>
-                  <div class="studio-actions">
-                    <button type="button" class="primary wb-btn-sm" id="btn-approve-host" disabled>Approve &amp; Hot-Mount Transport</button>
-                    <a id="build-host-manage-link" href="/os-capabilities.html?tab=builder" class="wb-btn-sm" style="text-decoration:none">Open Transport Builder -&gt;</a>
+
+                  <div class="build-meta-row">
+                    <div id="build-variant-meta" class="build-meta-text">Build a capability to inspect its generated contracts and verified shim.</div>
+                    <div class="build-seg-group" id="build-source-toggle" role="group" aria-label="Source view mode">
+                      <button type="button" class="studio-tab active" id="btn-view-contract" aria-pressed="true">Spec</button>
+                      <button type="button" class="studio-tab" id="btn-view-fullhtml" aria-pressed="false">Full HTML</button>
+                    </div>
+                  </div>
+
+                  <div class="build-decl-bar" id="build-decl-bar">
+                    <code id="build-decl-code" class="build-decl-code">Declaration tag appears here after building.</code>
+                    <button type="button" class="wb-btn-sm" id="btn-copy-decl" disabled>Copy</button>
+                  </div>
+
+                  <div id="build-host-panel" class="build-host-panel" hidden>
+                    <div class="row-between">
+                      <strong id="build-host-title" style="font-size:0.88rem">Host Transport Bridge</strong>
+                      <span class="badge" id="build-host-badge">Not drafted</span>
+                    </div>
+                    <p id="build-host-summary" class="muted" style="margin:0;font-size:0.82rem"></p>
+                    <ul id="build-host-checks" style="margin:0;padding-left:1.15rem;font-size:0.8rem"></ul>
+                    <div class="studio-actions">
+                      <button type="button" class="primary wb-btn-sm" id="btn-approve-host" disabled>Approve &amp; Hot-Mount</button>
+                      <a id="build-host-manage-link" href="/os-capabilities.html?tab=builder" class="wb-btn-sm" style="text-decoration:none">Transport Builder</a>
+                    </div>
+                  </div>
+
+                  <div class="studio-ide-editor-host">
+                    <textarea id="build-variant-code" spellcheck="false" aria-label="Generated specification or implementation code">// Click Build to inspect WebIDL, Prose, SRI &lt;link&gt;, Lazy &lt;link&gt;, Zero-Spec Proxy, Host Transport, and Verified Shim code here.</textarea>
+                  </div>
+
+                  <div class="build-footer-row">
+                    <div id="build-rationale" class="build-rationale-text"></div>
                   </div>
                 </div>
 
-                <div class="studio-ide-editor-host">
-                  <textarea id="build-variant-code" spellcheck="false" aria-label="Generated specification or implementation code">// Click Build All Modes to inspect WebIDL, Prose, SRI &lt;link&gt;, Lazy &lt;link&gt;, Zero-Spec Proxy, Host Transport, and Verified Shim code here.</textarea>
-                </div>
-
-                <div class="build-footer-row">
-                  <div id="build-rationale" class="build-rationale-text"></div>
-                  <div class="studio-actions">
-                    <button type="button" class="wb-btn-sm" id="btn-open-studio" disabled>Edit in WebIDL Studio -&gt;</button>
-                    <button type="button" class="wb-btn-sm" id="btn-open-ide" disabled>Open in Live App IDE -&gt;</button>
+                <!-- Edit App View -->
+                <div class="build-side-section" id="build-editor-section" hidden>
+                  <div class="build-meta-row">
+                    <div class="build-seg-group" role="tablist" aria-label="Editable demo application files">
+                      <button type="button" role="tab" class="studio-tab active" data-demo-tab="js" aria-selected="true">Demo JS</button>
+                      <button type="button" role="tab" class="studio-tab" data-demo-tab="html" aria-selected="false">Demo HTML</button>
+                      <button type="button" role="tab" class="studio-tab" data-demo-tab="css" aria-selected="false">Demo CSS</button>
+                    </div>
+                    <span class="muted" style="font-size:0.76rem">Cmd/Ctrl+Enter runs preview</span>
                   </div>
-                </div>
-              </div>
-            </div>
 
-            <!-- Right Pane: Live Playable Preview & Editable Demo -->
-            <div class="studio-ide-right" id="build-right-pane">
-              <div class="studio-ide-pane">
-                <div class="studio-ide-pane-head">
-                  <div class="build-seg-group" role="group" aria-label="Preview mode">
-                    <button type="button" class="studio-tab active" id="build-preview-mode-spec" aria-pressed="true">Spec App</button>
-                    <button type="button" class="studio-tab" id="build-preview-mode-proxy" aria-pressed="false">Zero-Spec Proxy</button>
-                  </div>
-                  <div class="studio-actions">
-                    <span class="badge build-preview-status" id="build-preview-status">Waiting</span>
-                    <button type="button" class="primary wb-btn-sm" id="btn-run-preview" disabled>Run Live Preview</button>
-                    <button type="button" class="wb-btn-sm" id="btn-download-html" disabled>Download HTML</button>
-                  </div>
-                </div>
-
-                <div class="studio-ide-pane-body">
-                  <iframe id="build-preview-frame" class="studio-ide-preview-frame" title="Built Capability Live Preview" sandbox="allow-scripts allow-same-origin" style="min-height:15rem"></iframe>
-                </div>
-              </div>
-
-              <div class="studio-ide-pane">
-                <div class="studio-ide-pane-head">
-                  <div class="build-seg-group" role="tablist" aria-label="Editable demo application files">
-                    <button type="button" role="tab" class="studio-tab active" data-demo-tab="js" aria-selected="true">Demo JS</button>
-                    <button type="button" role="tab" class="studio-tab" data-demo-tab="html" aria-selected="false">Demo HTML</button>
-                    <button type="button" role="tab" class="studio-tab" data-demo-tab="css" aria-selected="false">Demo CSS</button>
-                    <button type="button" role="tab" class="studio-tab" data-demo-tab="console" aria-selected="false">Console</button>
-                  </div>
-                  <span class="muted" style="font-size:0.76rem">Cmd/Ctrl+Enter runs preview</span>
-                </div>
-
-                <div class="studio-ide-pane-body">
                   <div class="studio-ide-editor-host" data-demo-panel="js">
                     <textarea id="build-demo-js" spellcheck="false" aria-label="Demo JavaScript"></textarea>
                   </div>
@@ -202,7 +226,6 @@
                   <div class="studio-ide-editor-host" data-demo-panel="css" hidden>
                     <textarea id="build-demo-css" spellcheck="false" aria-label="Demo CSS"></textarea>
                   </div>
-                  <pre id="build-console" class="studio-output" data-demo-panel="console" hidden style="min-height:12rem;max-height:none;flex:1 1 auto;margin:0">Ready. Build a capability suite or edit Demo JS and press Cmd/Ctrl+Enter.</pre>
                 </div>
               </div>
             </div>
@@ -214,6 +237,25 @@
       </div>
     </div>
   </div>
+
+  <!-- Full-Viewport Preview Modal (<dialog>) -->
+  <dialog id="build-preview-dialog" class="build-preview-dialog" closedby="any" aria-labelledby="build-dialog-title">
+    <div class="build-dialog-head">
+      <h1 id="build-dialog-title" class="build-dialog-title">Live Capability Preview</h1>
+      <div class="studio-actions">
+        <div class="build-seg-group" role="group" aria-label="Expanded preview mode">
+          <button type="button" class="studio-tab active" id="build-dialog-mode-spec" aria-pressed="true">Spec App</button>
+          <button type="button" class="studio-tab" id="build-dialog-mode-proxy" aria-pressed="false">Zero-Spec Proxy</button>
+        </div>
+        <button type="button" class="primary wb-btn-sm" id="btn-dialog-rerun">Re-run</button>
+        <button type="button" class="wb-btn-sm" id="btn-dialog-popout">Pop Out ↗</button>
+        <form method="dialog" style="margin:0">
+          <button type="submit" class="wb-btn-sm" autofocus>Close</button>
+        </form>
+      </div>
+    </div>
+    <iframe id="build-dialog-frame" class="build-dialog-frame" title="Expanded Capability Live Preview" sandbox="allow-scripts allow-same-origin allow-popups"></iframe>
+  </dialog>
 
   <script type="module">
     import { callHostTransport } from "/api-playground.js";
@@ -240,6 +282,13 @@
         node.append(typeof c === "string" ? document.createTextNode(c) : c);
       }
       return node;
+    }
+
+    function getActiveTheme() {
+      const attr = document.documentElement.getAttribute("data-theme");
+      if (attr === "light" || attr === "dark") return attr;
+      if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
+      return "light";
     }
 
     if (typeof window.__specRuntimeCall !== "function") {
@@ -273,15 +322,21 @@
     const transportSel = document.getElementById("build-transport-pref");
     const includeHostChk = document.getElementById("build-include-host");
     const saveStudioChk = document.getElementById("build-save-studio");
+    const configSummaryEl = document.getElementById("build-config-summary");
     const btnMic = document.getElementById("btn-build-mic");
     const btnBuild = document.getElementById("btn-build-suite");
     const buildStatus = document.getElementById("build-status");
     const buildProviderBadge = document.getElementById("build-provider-badge");
+    const buildHostEnvBadge = document.getElementById("build-host-env-badge");
+    const stagesEl = document.getElementById("build-stages");
     const stageEls = [...document.querySelectorAll("#build-stages [data-stage]")];
+
+    const sideModeBtns = [...document.querySelectorAll("[data-side-mode]")];
+    const contractsSectionEl = document.getElementById("build-contracts-section");
+    const editorSectionEl = document.getElementById("build-editor-section");
 
     const variantTabBtns = [...document.querySelectorAll("[data-variant-tab]")];
     const variantMetaEl = document.getElementById("build-variant-meta");
-    const sourceToggleEl = document.getElementById("build-source-toggle");
     const btnViewContract = document.getElementById("btn-view-contract");
     const btnViewFullHtml = document.getElementById("btn-view-fullhtml");
     const declBarEl = document.getElementById("build-decl-bar");
@@ -294,6 +349,11 @@
     const hostChecksEl = document.getElementById("build-host-checks");
     const btnApproveHost = document.getElementById("btn-approve-host");
     const hostManageLink = document.getElementById("build-host-manage-link");
+    const hostBannerEl = document.getElementById("build-host-banner");
+    const hostBannerBadgeEl = document.getElementById("build-host-banner-badge");
+    const hostBannerTextEl = document.getElementById("build-host-banner-text");
+    const btnBannerApproveHost = document.getElementById("btn-banner-approve-host");
+    const btnBannerInspectHost = document.getElementById("btn-banner-inspect-host");
     const variantCodeEl = document.getElementById("build-variant-code");
     const rationaleEl = document.getElementById("build-rationale");
     const btnOpenStudio = document.getElementById("btn-open-studio");
@@ -303,37 +363,49 @@
     const btnPreviewModeProxy = document.getElementById("build-preview-mode-proxy");
     const previewStatusEl = document.getElementById("build-preview-status");
     const btnRunPreview = document.getElementById("btn-run-preview");
+    const btnExpandPreview = document.getElementById("btn-expand-preview");
+    const btnPopoutPreview = document.getElementById("btn-popout-preview");
     const btnDownloadHtml = document.getElementById("btn-download-html");
     const previewFrame = document.getElementById("build-preview-frame");
+    const consoleDrawerEl = document.getElementById("build-console-drawer");
+    const consoleSummaryEl = document.getElementById("build-console-summary");
+    const consoleEl = document.getElementById("build-console");
+
+    const previewDialog = document.getElementById("build-preview-dialog");
+    const dialogTitleEl = document.getElementById("build-dialog-title");
+    const dialogFrame = document.getElementById("build-dialog-frame");
+    const btnDialogModeSpec = document.getElementById("build-dialog-mode-spec");
+    const btnDialogModeProxy = document.getElementById("build-dialog-mode-proxy");
+    const btnDialogRerun = document.getElementById("btn-dialog-rerun");
+    const btnDialogPopout = document.getElementById("btn-dialog-popout");
 
     const demoTabBtns = [...document.querySelectorAll("[data-demo-tab]")];
     const demoPanelEls = [...document.querySelectorAll("[data-demo-panel]")];
     const demoJsEl = document.getElementById("build-demo-js");
     const demoHtmlEl = document.getElementById("build-demo-html");
     const demoCssEl = document.getElementById("build-demo-css");
-    const consoleEl = document.getElementById("build-console");
 
     const variantEditorHandle = enhanceCodeEditor(variantCodeEl, {
       language: "webidl",
-      minHeight: "22rem",
+      minHeight: "20rem",
       label: "Contract / Spec",
       readOnly: true,
     });
     enhanceCodeEditor(demoJsEl, {
       language: "js",
-      minHeight: "12rem",
+      minHeight: "22rem",
       label: "Demo JS",
       onRun: () => runPreview(),
     });
     enhanceCodeEditor(demoHtmlEl, {
       language: "html",
-      minHeight: "12rem",
+      minHeight: "22rem",
       label: "Demo HTML",
       onRun: () => runPreview(),
     });
     enhanceCodeEditor(demoCssEl, {
       language: "css",
-      minHeight: "12rem",
+      minHeight: "22rem",
       label: "Demo CSS",
       onRun: () => runPreview(),
     });
@@ -342,12 +414,54 @@
     let activeVariantTab = "webidl";
     let showFullHtml = false;
     let previewMode = "spec";
-    let activeDemoTab = "js";
     let runSeq = 0;
     let runStart = 0;
     let consoleLines = [];
+    let popoutWin = null;
+    let popoutBlobUrl = null;
+
+    // Fallback for browsers without <dialog closedby="any"> light-dismiss
+    if (previewDialog && !("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e, dialog) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      previewDialog.addEventListener("pointerdown", (e) => {
+        pressedOutside = outside(e, previewDialog);
+      });
+      previewDialog.addEventListener("pointerup", (e) => {
+        if (pressedOutside && outside(e, previewDialog)) previewDialog.close();
+      });
+    }
+
+    function updateConfigSummary() {
+      const t = transportSel.value || "auto";
+      const extras = [];
+      if (!includeHostChk.checked) extras.push("no host-*");
+      if (!saveStudioChk.checked) extras.push("unsaved");
+      configSummaryEl.textContent = `Options · ${t}${extras.length ? ` · ${extras.join(", ")}` : ""}`;
+    }
+    transportSel.addEventListener("change", updateConfigSummary);
+    includeHostChk.addEventListener("change", updateConfigSummary);
+    saveStudioChk.addEventListener("change", updateConfigSummary);
+
+    function setSideMode(mode) {
+      const isEditor = mode === "editor";
+      for (const b of sideModeBtns) {
+        const on = b.dataset.sideMode === (isEditor ? "editor" : "contracts");
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", String(on));
+      }
+      contractsSectionEl.hidden = isEditor;
+      editorSectionEl.hidden = !isEditor;
+    }
+    for (const b of sideModeBtns) {
+      b.addEventListener("click", () => setSideMode(b.dataset.sideMode));
+    }
 
     function setStages({ active = 0, doneUpTo = 0, failed = false } = {}) {
+      stagesEl.hidden = false;
       for (const s of stageEls) {
         const n = Number(s.dataset.stage || "0");
         s.className = "studio-step";
@@ -358,7 +472,6 @@
     }
 
     function setDemoTab(tab) {
-      activeDemoTab = tab;
       for (const b of demoTabBtns) {
         const on = b.dataset.demoTab === tab;
         b.classList.toggle("active", on);
@@ -441,6 +554,10 @@
           checks.push(el("li", { className: r.ok ? "wb-verify-pass" : "wb-verify-fail" },
             `${r.ok ? "[PASS]" : "[FAIL]"} ${osName} node:vm dry-run${r.error ? `: ${r.error}` : ""}`));
         }
+        if (Array.isArray(m.requestedCli) && m.requestedCli.length > 0) {
+          checks.push(el("li", { className: "wb-verify-pass" },
+            `[INFO] Requested CLIs (approved on mount): ${m.requestedCli.join(", ")}`));
+        }
         hostChecksEl.replaceChildren(...checks);
         btnApproveHost.disabled = !passed || Boolean(ht.installed);
         hostManageLink.href = `/os-capabilities.html?tab=builder&idea=${encodeURIComponent(promptInput.value.trim())}`;
@@ -474,8 +591,7 @@
       variantCodeEl.value = showFullHtml ? (v.fullHtml || "") : (v.specText || "");
       if (variantEditorHandle?.setLanguage) {
         if (showFullHtml) variantEditorHandle.setLanguage("html");
-        else if (activeVariantTab === "webidl") variantEditorHandle.setLanguage("webidl");
-        else if (activeVariantTab === "sriLink") variantEditorHandle.setLanguage("webidl");
+        else if (activeVariantTab === "webidl" || activeVariantTab === "sriLink") variantEditorHandle.setLanguage("webidl");
         else if (activeVariantTab === "lazySpec") variantEditorHandle.setLanguage("markdown");
         else if (activeVariantTab === "proxy") variantEditorHandle.setLanguage("js");
         else variantEditorHandle.setLanguage("text");
@@ -508,80 +624,288 @@
     function buildProxyWrapperHtmlAndJs(proxyVariant) {
       const mount = proxyVariant?.mount || "window.api.custom";
       const snippet = (proxyVariant?.specText || "").trim() || `return await ${mount}.getStatus();`;
+      const safeTitle = (currentSuite?.meta?.title || "Zero-Spec Proxy").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const safeMount = mount.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const safeSnippet = snippet.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       return {
-        html: `<div class="proxy-card">\n  <h2>${currentSuite?.meta?.title || "Zero-Spec Proxy"} (<code>${mount}</code>)</h2>\n  <p class="muted">Zero declarative tags in HTML head. Auto-proxies unknown calls over window.api.*</p>\n  <button type="button" id="btn-proxy-run">Invoke Proxy Call</button>\n  <pre id="proxy-out">Click Invoke Proxy Call...</pre>\n</div>`,
-        css: `.proxy-card { font-family: system-ui, sans-serif; border: 1px solid #d5d0c5; border-radius: 10px; padding: 14px; background: #faf9f6; }\nbutton { padding: 7px 12px; border-radius: 7px; border: 1px solid #0b57d0; background: #0b57d0; color: #fff; font-weight: 600; cursor: pointer; }\npre { margin: 10px 0 0; padding: 10px; border-radius: 8px; background: #141923; color: #dbeafe; font-size: 12px; overflow: auto; }`,
-        js: `const out = document.getElementById("proxy-out");\nasync function runProxyCall() {\n  const fn = async () => {\n${snippet.split("\n").map((l) => `    ${l}`).join("\n")}\n  };\n  const res = await fn();\n  out.textContent = JSON.stringify(res, null, 2);\n  return res;\n}\ndocument.getElementById("btn-proxy-run").addEventListener("click", runProxyCall);\nreturn await runProxyCall();`,
+        html: `<main class="proxy-app">
+  <header class="proxy-header">
+    <div>
+      <h1>${safeTitle}</h1>
+      <p class="proxy-sub">Zero declarative spec tags — calls synthesize automatically on first invocation.</p>
+      <div class="proxy-badges">
+        <span class="proxy-badge mono">${safeMount}</span>
+        <span class="proxy-badge" id="proxy-state">Idle</span>
+      </div>
+    </div>
+    <button type="button" id="btn-proxy-run">Run Proxy Call</button>
+  </header>
+  <section class="proxy-section">
+    <h2>Invocation</h2>
+    <pre class="proxy-code">${safeSnippet}</pre>
+  </section>
+  <section class="proxy-section proxy-output-wrap">
+    <div class="proxy-output-head">
+      <h2>Result</h2>
+      <button type="button" class="proxy-btn-sec" id="btn-proxy-copy">Copy</button>
+    </div>
+    <pre class="proxy-out" id="proxy-out">Click Run Proxy Call...</pre>
+  </section>
+</main>`,
+        css: `:root {
+  color-scheme: light dark;
+  --bg: #f7f5f0; --panel: #ffffff; --panel-alt: #f3efe7; --border: #ddd6ca; --border-strong: #c8bfb0;
+  --text: #171614; --muted: #5d574d; --accent: #0f5cc0; --accent-hover: #0b4a9c; --accent-fg: #ffffff;
+  --ok: #157a43; --ok-soft: rgba(21,122,67,0.10); --warn: #a65207; --warn-soft: rgba(166,82,7,0.11);
+  --err: #c42b2b; --err-soft: rgba(196,43,43,0.10);
+  --code-bg: #141619; --code-fg: #e5eaf0; --code-border: #262b33;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121315; --panel: #1c1f24; --panel-alt: #23272e; --border: #2c313a; --border-strong: #3d4452;
+    --text: #eceef2; --muted: #9da5b4; --accent: #4d9cff; --accent-hover: #6cb0ff; --accent-fg: #0b1220;
+    --ok: #3fd07d; --ok-soft: rgba(63,208,125,0.13); --warn: #f0b13b; --warn-soft: rgba(240,177,59,0.14);
+    --err: #f86c6c; --err-soft: rgba(248,108,108,0.14);
+    --code-bg: #0e1013; --code-fg: #e5eaf0; --code-border: #252a32;
+  }
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121315; --panel: #1c1f24; --panel-alt: #23272e; --border: #2c313a; --border-strong: #3d4452;
+  --text: #eceef2; --muted: #9da5b4; --accent: #4d9cff; --accent-hover: #6cb0ff; --accent-fg: #0b1220;
+  --ok: #3fd07d; --ok-soft: rgba(63,208,125,0.13); --warn: #f0b13b; --warn-soft: rgba(240,177,59,0.14);
+  --err: #f86c6c; --err-soft: rgba(248,108,108,0.14);
+  --code-bg: #0e1013; --code-fg: #e5eaf0; --code-border: #252a32;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); line-height: 1.48; font-size: 14px; }
+.proxy-app { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.proxy-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+h1 { margin: 0; font-size: 1.15rem; font-weight: 650; letter-spacing: -0.02em; }
+h2 { margin: 0; font-size: 0.78rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.proxy-sub { margin: 4px 0 0; font-size: 0.86rem; color: var(--muted); }
+.proxy-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.proxy-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 0.74rem; border: 1px solid var(--border); background: var(--panel-alt); color: var(--muted); font-variant-numeric: tabular-nums; }
+.proxy-badge.ok { color: var(--ok); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.proxy-badge.warn { color: var(--warn); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.proxy-badge.err { color: var(--err); background: var(--err-soft); border-color: color-mix(in srgb, var(--err) 35%, transparent); }
+.mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+button { font: inherit; font-size: 0.86rem; font-weight: 600; min-height: 34px; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); cursor: pointer; }
+button:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.proxy-btn-sec { min-height: 28px; padding: 4px 10px; font-size: 0.78rem; font-weight: 500; background: var(--panel-alt); border-color: var(--border-strong); color: var(--text); }
+.proxy-btn-sec:hover { background: var(--panel); border-color: var(--accent); }
+.proxy-section { display: flex; flex-direction: column; gap: 6px; }
+.proxy-output-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.proxy-code { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; overflow: auto; white-space: pre-wrap; }
+.proxy-out { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); border: 1px solid var(--code-border); color: var(--code-fg); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; line-height: 1.5; min-height: 180px; max-height: 460px; overflow: auto; white-space: pre-wrap; word-break: break-word; }`,
+        js: `const out = document.getElementById("proxy-out");
+const stateBadge = document.getElementById("proxy-state");
+const copyBtn = document.getElementById("btn-proxy-copy");
+copyBtn?.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(out.textContent || "");
+    const prev = copyBtn.textContent;
+    copyBtn.textContent = "Copied";
+    setTimeout(() => { copyBtn.textContent = prev; }, 1200);
+  } catch {}
+});
+async function runProxyCall() {
+  const t0 = performance.now();
+  stateBadge.textContent = "Running...";
+  stateBadge.className = "proxy-badge warn";
+  try {
+    const fn = async () => {
+${snippet.split("\n").map((l) => `      ${l}`).join("\n")}
+    };
+    const res = await fn();
+    const ms = Math.round(performance.now() - t0);
+    stateBadge.textContent = "OK (" + ms + "ms)";
+    stateBadge.className = "proxy-badge ok";
+    out.textContent = typeof res === "string" ? res : JSON.stringify(res, null, 2);
+    return res;
+  } catch (err) {
+    const ms = Math.round(performance.now() - t0);
+    stateBadge.textContent = (err?.code || err?.name || "Error") + " (" + ms + "ms)";
+    stateBadge.className = "proxy-badge err";
+    out.textContent = (err?.code || err?.name || "Error") + ": " + (err?.message || err);
+    throw err;
+  }
+}
+document.getElementById("btn-proxy-run").addEventListener("click", () => { runProxyCall().catch(() => {}); });
+return await runProxyCall();`,
       };
     }
 
-    async function runPreview() {
-      if (!currentSuite) return;
-      runSeq += 1;
-      consoleLines = [];
-      runStart = performance.now();
-      previewStatusEl.textContent = "Running...";
-      previewStatusEl.className = "badge warn";
-      consoleEl.textContent = `Running ${previewMode === "proxy" ? "Zero-Spec Proxy" : (currentSuite.meta?.mount || "WebIDL")} preview...`;
-
-      if (navigator.userActivation?.isActive) {
-        window.__specCapturedUserActivation = true;
-        setTimeout(() => { window.__specCapturedUserActivation = false; }, 1500);
-      }
-
-      if (previewMode === "spec" && currentSuite.shim?.code) {
-        try {
-          await mountShimInBrowserIfNeeded(currentSuite.shim.code, currentSuite.meta?.mount);
-        } catch (err) {
-          previewStatusEl.textContent = "Shim mount failed";
-          previewStatusEl.className = "badge err";
-          consoleEl.textContent = `Shim mount error: ${err?.message || err}`;
-          return;
-        }
-      }
-
-      if (previewMode === "proxy") {
+    function buildCurrentPreviewSrcdoc(mode = previewMode) {
+      const theme = getActiveTheme();
+      if (mode === "proxy") {
         const p = buildProxyWrapperHtmlAndJs(currentSuite.variants?.proxy);
-        previewFrame.srcdoc = buildIdePreviewSrcdoc({
+        return buildIdePreviewSrcdoc({
           html: p.html,
           css: p.css,
           js: p.js,
           autoProxy: true,
           runId: runSeq,
           channel: "wb-build-preview",
+          theme,
         });
-      } else {
-        previewFrame.srcdoc = buildIdePreviewSrcdoc({
-          html: demoHtmlEl.value,
-          css: demoCssEl.value,
-          js: demoJsEl.value,
-          autoProxy: false,
-          runId: runSeq,
-          mountPath: currentSuite.meta?.mount || "",
-          channel: "wb-build-preview",
-        });
+      }
+      return buildIdePreviewSrcdoc({
+        html: demoHtmlEl.value,
+        css: demoCssEl.value,
+        js: demoJsEl.value,
+        autoProxy: false,
+        runId: runSeq,
+        mountPath: currentSuite.meta?.mount || "",
+        channel: "wb-build-preview",
+        theme,
+      });
+    }
+
+    function syncPreviewModeButtons() {
+      const isSpec = previewMode === "spec";
+      btnPreviewModeSpec.classList.toggle("active", isSpec);
+      btnPreviewModeSpec.setAttribute("aria-pressed", String(isSpec));
+      btnPreviewModeProxy.classList.toggle("active", !isSpec);
+      btnPreviewModeProxy.setAttribute("aria-pressed", String(!isSpec));
+      btnDialogModeSpec.classList.toggle("active", isSpec);
+      btnDialogModeSpec.setAttribute("aria-pressed", String(isSpec));
+      btnDialogModeProxy.classList.toggle("active", !isSpec);
+      btnDialogModeProxy.setAttribute("aria-pressed", String(!isSpec));
+    }
+
+    async function ensureSpecShimMounted() {
+      if (previewMode === "spec" && currentSuite?.shim?.code) {
+        await mountShimInBrowserIfNeeded(currentSuite.shim.code, currentSuite.meta?.mount);
       }
     }
 
+    async function runPreview({ targetFrame = previewFrame } = {}) {
+      if (!currentSuite) return;
+      runSeq += 1;
+      consoleLines = [];
+      runStart = performance.now();
+      previewStatusEl.textContent = "Running...";
+      previewStatusEl.className = "badge warn";
+      const label = previewMode === "proxy" ? "Zero-Spec Proxy" : (currentSuite.meta?.mount || "WebIDL");
+      consoleEl.textContent = `Running ${label} preview...`;
+      consoleSummaryEl.textContent = `Running ${label}...`;
+
+      if (navigator.userActivation?.isActive) {
+        window.__specCapturedUserActivation = true;
+        setTimeout(() => { window.__specCapturedUserActivation = false; }, 1500);
+      }
+
+      try {
+        await ensureSpecShimMounted();
+      } catch (err) {
+        previewStatusEl.textContent = "Mount failed";
+        previewStatusEl.className = "badge err";
+        consoleEl.textContent = `Shim mount error: ${err?.message || err}`;
+        consoleSummaryEl.textContent = `Mount failed: ${err?.message || err}`;
+        consoleDrawerEl.open = true;
+        return;
+      }
+
+      const srcdoc = buildCurrentPreviewSrcdoc(previewMode);
+      targetFrame.srcdoc = srcdoc;
+      if (targetFrame !== previewFrame && previewDialog.open) {
+        dialogTitleEl.textContent = `${currentSuite.meta?.title || "Capability"} — ${previewMode === "proxy" ? "Zero-Spec Proxy" : "Spec App"}`;
+      }
+    }
+
+    async function openExpandedPreview() {
+      if (!currentSuite || !previewDialog) return;
+      syncPreviewModeButtons();
+      dialogTitleEl.textContent = `${currentSuite.meta?.title || "Capability"} — ${previewMode === "proxy" ? "Zero-Spec Proxy" : "Spec App"}`;
+      if (!previewDialog.open) {
+        previewDialog.showModal();
+      }
+      await runPreview({ targetFrame: dialogFrame });
+    }
+
+    previewDialog?.addEventListener("close", () => {
+      previewDialog.returnValue = "";
+      dialogFrame.srcdoc = "";
+    });
+
+    function revokePopoutBlob() {
+      if (popoutBlobUrl) {
+        const old = popoutBlobUrl;
+        popoutBlobUrl = null;
+        setTimeout(() => URL.revokeObjectURL(old), 3000);
+      }
+    }
+
+    async function openPreviewPopout() {
+      if (!currentSuite) return;
+      runSeq += 1;
+      try {
+        await ensureSpecShimMounted();
+      } catch (err) {
+        consoleSummaryEl.textContent = `Mount failed: ${err?.message || err}`;
+        consoleDrawerEl.open = true;
+        return;
+      }
+      const srcdoc = buildCurrentPreviewSrcdoc(previewMode);
+      const nextUrl = URL.createObjectURL(new Blob([srcdoc], { type: "text/html" }));
+      const win = window.open(
+        nextUrl,
+        "spec-runtime-preview",
+        "popup,width=1100,height=820,resizable=yes,scrollbars=yes",
+      );
+      if (!win) {
+        URL.revokeObjectURL(nextUrl);
+        consoleSummaryEl.textContent = "Popup blocked — opened full-viewport dialog instead.";
+        await openExpandedPreview();
+        return;
+      }
+      revokePopoutBlob();
+      popoutBlobUrl = nextUrl;
+      popoutWin = win;
+      win.focus?.();
+      consoleSummaryEl.textContent = "Opened standalone preview window.";
+    }
+
+    window.addEventListener("beforeunload", () => {
+      if (popoutBlobUrl) {
+        URL.revokeObjectURL(popoutBlobUrl);
+        popoutBlobUrl = null;
+      }
+    });
+
     function setPreviewMode(mode) {
       previewMode = mode === "proxy" ? "proxy" : "spec";
-      btnPreviewModeSpec.classList.toggle("active", previewMode === "spec");
-      btnPreviewModeSpec.setAttribute("aria-pressed", String(previewMode === "spec"));
-      btnPreviewModeProxy.classList.toggle("active", previewMode === "proxy");
-      btnPreviewModeProxy.setAttribute("aria-pressed", String(previewMode === "proxy"));
-      if (currentSuite) runPreview();
+      syncPreviewModeButtons();
+      if (currentSuite) {
+        runPreview({ targetFrame: previewDialog?.open ? dialogFrame : previewFrame });
+      }
     }
+
     btnPreviewModeSpec.addEventListener("click", () => setPreviewMode("spec"));
     btnPreviewModeProxy.addEventListener("click", () => setPreviewMode("proxy"));
+    btnDialogModeSpec.addEventListener("click", () => setPreviewMode("spec"));
+    btnDialogModeProxy.addEventListener("click", () => setPreviewMode("proxy"));
     btnRunPreview.addEventListener("click", () => runPreview());
+    btnExpandPreview.addEventListener("click", () => openExpandedPreview());
+    btnPopoutPreview.addEventListener("click", () => openPreviewPopout());
+    btnDialogRerun.addEventListener("click", () => runPreview({ targetFrame: dialogFrame }));
+    btnDialogPopout.addEventListener("click", () => openPreviewPopout());
 
     window.addEventListener("message", (ev) => {
-      if (ev.source !== previewFrame.contentWindow) return;
+      const fromInline = ev.source === previewFrame.contentWindow;
+      const fromDialog = ev.source === dialogFrame.contentWindow;
+      const fromPopout = popoutWin && !popoutWin.closed && ev.source === popoutWin;
+      if (!fromInline && !fromDialog && !fromPopout) return;
       const msg = ev.data;
       if (!msg || msg.channel !== "wb-build-preview" || msg.runId !== runSeq) return;
       if (msg.type === "console") {
         consoleLines.push(`${msg.level === "log" ? "" : `[${msg.level}] `}${msg.text}`);
         consoleEl.textContent = consoleLines.join("\n");
+        consoleSummaryEl.textContent = consoleLines[consoleLines.length - 1] || "Console output";
       } else if (msg.type === "done") {
         const ms = Math.round(performance.now() - runStart);
         previewStatusEl.textContent = `Live (${ms}ms)`;
@@ -591,6 +915,7 @@
         if (msg.hasReturn) parts.push("--- return ---", msg.returnText);
         else if (!consoleLines.length) parts.push("(interactive preview ready)");
         consoleEl.textContent = parts.join("\n");
+        consoleSummaryEl.textContent = `OK (${ms}ms)${consoleLines.length ? ` · ${consoleLines.length} log(s)` : ""}`;
       } else if (msg.type === "error") {
         const ms = Math.round(performance.now() - runStart);
         previewStatusEl.textContent = `${msg.name || "Error"} (${ms}ms)`;
@@ -599,15 +924,58 @@
         if (consoleLines.length) parts.push("--- console ---", ...consoleLines);
         parts.push(`${msg.name || "Error"}: ${msg.message}`);
         consoleEl.textContent = parts.join("\n");
+        consoleSummaryEl.textContent = `${msg.name || "Error"}: ${msg.message}`;
+        if (
+          (msg.name === "CapabilityUnavailableError" || /CapabilityUnavailableError/i.test(msg.message || "")) &&
+          currentSuite?.hostTransport?.manifest &&
+          !currentSuite.hostTransport.installed
+        ) {
+          updateHostBanner();
+          consoleSummaryEl.textContent = `${msg.name || "Error"}: click "Approve, Hot-Mount & Wire Shim" above to enable ${currentSuite.hostTransport.manifest.name}.`;
+        }
+        consoleDrawerEl.open = true;
       }
     });
 
-    btnApproveHost.addEventListener("click", async () => {
+    function updateHostBanner() {
+      const ht = currentSuite?.hostTransport;
+      const m = ht?.manifest;
+      if (!m?.name) {
+        hostBannerEl.hidden = true;
+        return;
+      }
+      hostBannerEl.hidden = false;
+      const cliNote = Array.isArray(m.requestedCli) && m.requestedCli.length > 0
+        ? ` · CLIs: ${m.requestedCli.join(", ")}`
+        : "";
+      if (ht.installed) {
+        hostBannerEl.className = "build-host-banner is-ready";
+        hostBannerBadgeEl.className = "badge ok";
+        hostBannerBadgeEl.textContent = ht.autoMounted ? "Auto-Mounted" : "Live";
+        hostBannerTextEl.textContent = `Host bridge ${m.name} is live${cliNote}`;
+        btnBannerApproveHost.hidden = true;
+      } else {
+        const passed = Boolean(ht.audit?.ok && ht.verification?.ok);
+        hostBannerEl.className = "build-host-banner is-pending";
+        hostBannerBadgeEl.className = passed ? "badge warn" : "badge err";
+        hostBannerBadgeEl.textContent = passed ? "Approval Needed" : "Verification Failed";
+        hostBannerTextEl.textContent = passed
+          ? `Host bridge ${m.name} is drafted & 3-OS verified${cliNote}. Approve to hot-mount and wire the shim.`
+          : `Host bridge ${m.name} failed verification${ht.autoMountError ? `: ${ht.autoMountError}` : ""}. Inspect details before mounting.`;
+        btnBannerApproveHost.hidden = !passed;
+        btnBannerApproveHost.disabled = !passed;
+      }
+    }
+
+    async function approveAndWireHostTransport() {
       const m = currentSuite?.hostTransport?.manifest;
       if (!m?.name) return;
       btnApproveHost.disabled = true;
+      btnBannerApproveHost.disabled = true;
       hostBadgeEl.textContent = "Mounting...";
       hostBadgeEl.className = "badge warn";
+      hostBannerBadgeEl.textContent = "Mounting...";
+      hostBannerBadgeEl.className = "badge warn";
       try {
         const res = await fetch("/api/host-transports/install", {
           method: "POST",
@@ -619,12 +987,60 @@
         currentSuite.hostTransport.installed = true;
         hostBadgeEl.textContent = "Hot-Mounted Live";
         hostBadgeEl.className = "badge ok";
+
+        // Re-synthesize browser WebIDL shim wired directly to the newly mounted host-* transport
+        if (currentSuite.draft?.idl) {
+          hostBannerBadgeEl.textContent = "Wiring Shim...";
+          const synthRes = await fetch("/api/idl-specs", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              ...currentSuite.draft,
+              transport: m.name,
+              synthesize: true,
+              persist: saveStudioChk.checked,
+            }),
+          });
+          const synthData = await synthRes.json();
+          if (synthRes.ok && synthData.ok) {
+            currentSuite.draft.transport = m.name;
+            if (currentSuite.meta) currentSuite.meta.transport = m.name;
+            currentSuite.shim = {
+              code: synthData.code,
+              verification: synthData.verification,
+              provenance: synthData.provenance,
+              resolvedTransports: synthData.resolvedTransports,
+            };
+          } else {
+            consoleEl.textContent = `Host bridge mounted, but shim re-wire warning: ${synthData.error || `HTTP ${synthRes.status}`}`;
+            consoleDrawerEl.open = true;
+          }
+        }
+
+        if (window.api && typeof window.api.__reset === "function") {
+          window.api.__reset();
+        }
         await loadTransportOptions();
+        updateVariantView();
+        updateHostBanner();
+        await runPreview();
       } catch (err) {
         hostBadgeEl.textContent = `Install failed: ${err.message}`;
         hostBadgeEl.className = "badge err";
+        hostBannerBadgeEl.textContent = "Install failed";
+        hostBannerBadgeEl.className = "badge err";
+        hostBannerTextEl.textContent = err.message;
         btnApproveHost.disabled = false;
+        btnBannerApproveHost.disabled = false;
       }
+    }
+
+    btnApproveHost.addEventListener("click", () => approveAndWireHostTransport());
+    btnBannerApproveHost.addEventListener("click", () => approveAndWireHostTransport());
+    btnBannerInspectHost.addEventListener("click", () => {
+      setSideMode("contracts");
+      activeVariantTab = "hostTransport";
+      updateVariantView();
     });
 
     btnOpenStudio.addEventListener("click", () => {
@@ -703,24 +1119,65 @@
     });
 
     async function runBuildSuite() {
-      const prompt = promptInput.value.trim() || "Monitor Mac thermal throttling and battery discharge rate on navigator.powerGuard and pulse a subtle haptic alert when pressure hits serious.";
+      const prompt = promptInput.value.trim() || "Expose system thermal throttling and battery discharge rate on navigator.powerGuard with start() and reading events.";
       promptInput.value = prompt;
       const origText = btnBuild.textContent;
       const t0 = performance.now();
       btnBuild.disabled = true;
       btnBuild.classList.add("btn-busy");
-      buildStatus.textContent = "Building suite...";
+      buildStatus.textContent = "Building...";
       buildStatus.className = "badge warn";
-      let fakeStage = 1;
+      let currentStage = 1;
+      let doneUpTo = 0;
+      const jobStages = new Map();
+      const KIND_TO_BUILD_STAGE = {
+        "idl-draft": { num: 1, label: "Drafting WebIDL" },
+        "host-transport": { num: 2, label: "Host Bridge" },
+        "suite-formats": { num: 3, label: "Generating 5 Formats" },
+        "custom-idl": { num: 4, label: "Verifying Shim" },
+      };
       setStages({ active: 1, doneUpTo: 0 });
+      buildStatus.textContent = "1/5 Drafting WebIDL...";
+
+      function onActivityEvent(ev) {
+        const evt = ev?.detail;
+        if (!evt) return;
+        if (evt.type === "job:start" && evt.job?.jobId) {
+          const mapped = KIND_TO_BUILD_STAGE[evt.job.kind];
+          if (!mapped) return;
+          jobStages.set(evt.job.jobId, mapped);
+          currentStage = Math.max(currentStage, mapped.num);
+          doneUpTo = Math.max(doneUpTo, mapped.num - 1);
+          setStages({ active: currentStage, doneUpTo });
+          buildStatus.textContent = `${mapped.num}/5 ${mapped.label}...`;
+        } else if (evt.type === "job:stage" && jobStages.has(evt.jobId)) {
+          const mapped = jobStages.get(evt.jobId);
+          currentStage = Math.max(currentStage, mapped.num);
+          doneUpTo = Math.max(doneUpTo, mapped.num - 1);
+          setStages({ active: currentStage, doneUpTo });
+          const stageLabel = evt.stage && evt.stage !== "parse" ? `: ${evt.stage}` : "...";
+          buildStatus.textContent = `${mapped.num}/5 ${mapped.label}${stageLabel}`;
+        } else if (evt.type === "job:complete" && jobStages.has(evt.jobId)) {
+          const mapped = jobStages.get(evt.jobId);
+          if (evt.status === "error") {
+            setStages({ active: mapped.num, doneUpTo: Math.max(0, mapped.num - 1), failed: true });
+            buildStatus.textContent = `${mapped.num}/5 ${mapped.label} failed`;
+            buildStatus.className = "badge err";
+          } else {
+            doneUpTo = Math.max(doneUpTo, mapped.num);
+            currentStage = Math.max(currentStage, Math.min(5, mapped.num + 1));
+            setStages({ active: currentStage, doneUpTo });
+            buildStatus.textContent = mapped.num < 4
+              ? `${mapped.num}/5 ${mapped.label} done...`
+              : "5/5 Generating Demo App...";
+          }
+        }
+      }
+      window.addEventListener("wb-activity-event", onActivityEvent);
+
       const timer = setInterval(() => {
         const secs = (performance.now() - t0) / 1000;
-        btnBuild.textContent = `Building... ${secs.toFixed(1)}s`;
-        const nextStage = Math.min(5, 1 + Math.floor(secs / 0.8));
-        if (nextStage !== fakeStage) {
-          fakeStage = nextStage;
-          setStages({ active: fakeStage, doneUpTo: fakeStage - 1 });
-        }
+        btnBuild.textContent = `Building ${secs.toFixed(1)}s`;
       }, 100);
 
       try {
@@ -730,7 +1187,7 @@
           body: JSON.stringify({
             prompt,
             preferredTransport: transportSel.value,
-            includeHostTransport: includeHostChk.checked,
+            includeHostTransport: includeHostChk.checked ? "auto" : false,
             saveToStudio: saveStudioChk.checked,
           }),
         });
@@ -740,7 +1197,7 @@
         currentSuite = data;
         setStages({ doneUpTo: 5 });
         const elapsed = Math.round(performance.now() - t0);
-        buildStatus.textContent = `Built ${data.meta?.mount || ""} (${elapsed}ms)`;
+        buildStatus.textContent = `${data.meta?.mount || "Built"} (${elapsed}ms)`;
         buildStatus.className = "badge ok";
         buildProviderBadge.textContent = `${data.provider || "mock"}/${data.model || "default"}`;
         rationaleEl.textContent = data.architectureNotes || data.meta?.rationale || "";
@@ -753,18 +1210,30 @@
         btnOpenStudio.disabled = false;
         btnOpenIde.disabled = false;
         btnRunPreview.disabled = false;
+        btnExpandPreview.disabled = false;
+        btnPopoutPreview.disabled = false;
         btnDownloadHtml.disabled = false;
 
+        if (window.api && typeof window.api.__reset === "function") {
+          window.api.__reset();
+        }
+        if (data.hostTransport?.installed) {
+          await loadTransportOptions();
+        }
         if (activeVariantTab === "hostTransport" && !data.hostTransport) activeVariantTab = "webidl";
         updateVariantView();
+        updateHostBanner();
         await runPreview();
       } catch (err) {
-        setStages({ active: fakeStage, doneUpTo: Math.max(0, fakeStage - 1), failed: true });
+        setStages({ active: currentStage, doneUpTo: Math.max(0, currentStage - 1), failed: true });
         buildStatus.textContent = "Build failed";
         buildStatus.className = "badge err";
         consoleEl.textContent = `Suite build error: ${err?.message || err}`;
+        consoleSummaryEl.textContent = `Build failed: ${err?.message || err}`;
+        consoleDrawerEl.open = true;
       } finally {
         clearInterval(timer);
+        window.removeEventListener("wb-activity-event", onActivityEvent);
         btnBuild.disabled = false;
         btnBuild.classList.remove("btn-busy");
         btnBuild.textContent = origText;
@@ -772,6 +1241,12 @@
     }
 
     btnBuild.addEventListener("click", () => runBuildSuite());
+    promptInput.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        runBuildSuite();
+      }
+    });
 
     for (const chip of document.querySelectorAll("[data-prompt]")) {
       chip.addEventListener("click", () => {
@@ -801,7 +1276,7 @@
         const base = promptInput.value.trim();
         listening = true;
         btnMic.classList.add("is-listening");
-        btnMic.textContent = "Stop Mic";
+        btnMic.textContent = "Stop";
         rec.onresult = (ev) => {
           const transcript = [...ev.results].map((r) => r[0]?.transcript || "").join(" ").trim();
           promptInput.value = base ? `${base} ${transcript}` : transcript;
@@ -809,12 +1284,12 @@
         rec.onerror = () => {
           listening = false;
           btnMic.classList.remove("is-listening");
-          btnMic.textContent = "Mic Dictate";
+          btnMic.textContent = "Mic";
         };
         rec.onend = () => {
           listening = false;
           btnMic.classList.remove("is-listening");
-          btnMic.textContent = "Mic Dictate";
+          btnMic.textContent = "Mic";
         };
         rec.start();
       });
@@ -880,10 +1355,28 @@
         if (prev && [...transportSel.options].some((o) => o.value === prev)) {
           transportSel.value = prev;
         }
+        updateConfigSummary();
+      } catch {}
+    }
+
+    async function loadHostEnvironmentBadge() {
+      if (!buildHostEnvBadge) return;
+      try {
+        const res = await fetch("/api/host-transports", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const env = data.hostEnvironment;
+        if (!env || !env.platform) return;
+        const osLabel = env.platform === "darwin" ? "macOS" : env.platform === "win32" ? "Windows" : "Linux";
+        const extra = [];
+        if (env.distro?.prettyName) extra.push(env.distro.prettyName);
+        if (env.desktop?.compositor && env.desktop.compositor !== "unknown") extra.push(env.desktop.compositor);
+        buildHostEnvBadge.textContent = `Host: ${osLabel}${extra.length ? ` (${extra.join(" · ")})` : ""}`;
       } catch {}
     }
 
     await loadTransportOptions();
+    await loadHostEnvironmentBadge();
 
     const params = new URLSearchParams(location.search);
     const qPrompt = params.get("prompt");

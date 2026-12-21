@@ -1,3 +1,4 @@
+import { probeHostEnvironment } from "../host-environment.js";
 import {
   HOST_TRANSPORT_TEMPLATES,
   auditHostTransportSource,
@@ -14,7 +15,7 @@ import { readJsonBody, sendJson } from "./http-utils.js";
 
 export async function handleHostTransportRoutes(req, res, reqUrl, ctx) {
   const { pathname } = reqUrl;
-  const { allowHostSynthesis, runtimeTransportsDir, runtimeConfig, router } = ctx;
+  const { allowHostSynthesis, runtimeTransportsDir, runtimeConfig, router, activityBus } = ctx;
 
   if (pathname === "/api/host-transports") {
     if (req.method !== "GET") {
@@ -33,6 +34,7 @@ export async function handleHostTransportRoutes(req, res, reqUrl, ctx) {
     sendJson(res, 200, {
       ok: true,
       allowHostSynthesis: Boolean(allowHostSynthesis),
+      hostEnvironment: probeHostEnvironment(),
       templates: Object.values(HOST_TRANSPORT_TEMPLATES),
       installed,
       drafts,
@@ -60,9 +62,10 @@ export async function handleHostTransportRoutes(req, res, reqUrl, ctx) {
         webidl: body?.webidl || "",
         templateId: body?.templateId || null,
         llmOptions: cfg,
+        activityBus,
       });
-      const audit = auditHostTransportSource(synth.manifest.code);
-      const verification = await verifyHostTransport(synth.manifest);
+      const audit = synth.audit || auditHostTransportSource(synth.manifest.code);
+      const verification = synth.verification || (await verifyHostTransport(synth.manifest));
       const savedManifest = saveRuntimeTransportManifest(
         {
           ...synth.manifest,

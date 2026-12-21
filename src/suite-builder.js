@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { DEFAULT_ARTIFACTS_DIR } from "./cache.js";
+import { formatHostEnvironmentForPrompt, probeHostEnvironment } from "./host-environment.js";
 import {
   ALLOWED_DNS_RECORD_TYPES,
   ALLOWED_PROCSYS_PREFIXES,
@@ -8,6 +9,7 @@ import {
 } from "./host-primitives.js";
 import {
   auditHostTransportSource,
+  compileRuntimeTransport,
   saveRuntimeTransportManifest,
   synthesizeHostTransport,
   verifyHostTransport,
@@ -27,7 +29,8 @@ function computeSriSha384(text) {
   return `sha384-${b64}`;
 }
 
-export function buildSuiteSystemPrompt(router = null) {
+export function buildSuiteSystemPrompt(router = null, hostEnv = null) {
+  const effectiveHostEnv = hostEnv || probeHostEnvironment();
   const schemas = router ? router.listTransportSchemas() : [];
   const transportCatalogText = schemas.length
     ? schemas
@@ -39,11 +42,14 @@ export function buildSuiteSystemPrompt(router = null) {
     : "- (no registered transports in router; use pure-js unless drafting a host-* bridge)";
 
   const cliBins = Object.entries(SAFE_CLI_ALLOWLIST)
-    .map(([bin, flags]) => `${bin} (${Array.isArray(flags) ? flags.join(", ") : "strict"})`)
+    .map(([osName, bins]) => `${osName}: ${Array.isArray(bins) ? bins.join(", ") : "strict"}`)
     .join("; ");
 
   return [
     "You architect proposed Web Capabilities inside Spec Runtime.",
+    "",
+    "0. HOST ENVIRONMENT (LIVE MACHINE)",
+    formatHostEnvironmentForPrompt(effectiveHostEnv),
     "",
     "1. TWO-HALF SECURITY ARCHITECTURE",
     "- Untrusted Chrome Renderer: Executes page JS alongside synthesized shims on navigator.* / window.* / window.api.*.",
@@ -55,7 +61,9 @@ export function buildSuiteSystemPrompt(router = null) {
     "",
     "2. AUDITED HOST PRIMITIVES (ctx.* for host-* bridges)",
     `- ctx.runAllowlistedCli(bin, args): Allowlisted binaries: ${cliBins}`,
+    "- ctx.runApprovedCli(bin, args): Non-shell discovered distro/user CLIs declared in requestedCli: string[] (user-approved at mount time)",
     `- ctx.readProcSys(path): Read-only prefixes: ${ALLOWED_PROCSYS_PREFIXES.join(", ")}`,
+    "- ctx.xdgState: Read-only XDG_STATE_HOME reader (.list/.readText) blocking secret paths & redacting emails/IPs/MACs",
     `- ctx.dns.lookup(hostname, rrtype): Allowed RR types: ${ALLOWED_DNS_RECORD_TYPES.join(", ")}`,
     "- ctx.jailFs: Workspace-jailed file operations blocking '..' traversal (PathEscapeError)",
     "- ctx.crypto: Origin-scoped ES256 keypair signing & SHA digests",
@@ -183,7 +191,8 @@ export async function buildCapabilitySuite({
   }
 
   const providerInfo = resolveProvider(env, llmOptions);
-  const systemPrompt = buildSuiteSystemPrompt(router);
+  const hostEnvironment = probeHostEnvironment();
+  const systemPrompt = buildSuiteSystemPrompt(router, hostEnvironment);
 
   // Stage 1: Draft validated WebIDL contract
   const drafted = await draftWebIdlFromDescription({
@@ -210,13 +219,15 @@ export async function buildCapabilitySuite({
       webidl: draft.idl,
       llmOptions,
       env,
+      activityBus,
     });
-    const audit = auditHostTransportSource(synthHost.manifest.code);
-    const verification = await verifyHostTransport(synthHost.manifest);
+    const audit = synthHost.audit || auditHostTransportSource(synthHost.manifest.code);
+    const verification = synthHost.verification || (await verifyHostTransport(synthHost.manifest));
+    const canAutoMount = Boolean(allowHostSynthesis && router && audit?.ok && verification?.ok);
     const savedManifest = saveRuntimeTransportManifest(
       {
         ...synthHost.manifest,
-        approved: false,
+        approved: canAutoMount,
         verified: Boolean(verification.ok),
         platformsVerified: Object.keys(verification.platformResults || {}).filter(
           (p) => verification.platformResults[p]?.ok,
@@ -224,11 +235,24 @@ export async function buildCapabilitySuite({
       },
       runtimeTransportsDir,
     );
+    let autoMountError = null;
+    if (canAutoMount) {
+      try {
+        const compiled = compileRuntimeTransport(savedManifest, { baseDir: runtimeTransportsDir });
+        router.registerTransport(compiled, { runtimeSynthesized: true });
+      } catch (err) {
+        autoMountError = String(err?.message || err);
+        saveRuntimeTransportManifest({ ...savedManifest, approved: false }, runtimeTransportsDir);
+      }
+    }
+    const isInstalled = Boolean(router?.getTransport?.(savedManifest.name));
     hostTransport = {
-      manifest: savedManifest,
+      manifest: autoMountError ? { ...savedManifest, approved: false } : savedManifest,
       audit,
       verification,
-      installed: Boolean(router?.getTransport?.(savedManifest.name)),
+      installed: isInstalled,
+      autoMounted: Boolean(canAutoMount && isInstalled),
+      autoMountError,
       allowHostSynthesis: Boolean(allowHostSynthesis),
     };
   }
@@ -240,8 +264,29 @@ export async function buildCapabilitySuite({
   let architectureNotes = drafted.rationale || `Generated ${draft.mount} backed by '${draft.transport}'.`;
 
   if (providerInfo.provider !== "mock") {
+    const formatsJob = activityBus?.createJob({
+      kind: "suite-formats",
+      mount: draft.mount,
+      transport: hostTransport?.manifest?.name || draft.transport,
+      format: "spec-suite",
+      provider: providerInfo.provider,
+      model: providerInfo.model,
+      googleApi: providerInfo.googleApi || null,
+      message: `Generating Prose, Markdown & Proxy spec formats for ${draft.mount}...`,
+    });
+    formatsJob?.plan({
+      status: "suite-formats",
+      matchedTransports: [hostTransport?.manifest?.name || draft.transport],
+      rationale: `Generating 5 spec variants for ${draft.mount}`,
+    });
     try {
+      formatsJob?.stage(
+        "llm-connect",
+        `Generating spec formats with ${providerInfo.provider}/${providerInfo.model}...`,
+      );
       const model = createModelInstance(providerInfo, env);
+      let seenReasoning = false;
+      let seenText = false;
       const rawText = await streamModelText({
         model,
         instructions: [
@@ -267,7 +312,22 @@ export async function buildCapabilitySuite({
             }),
           },
         ],
+        onReasoningDelta: (chunk) => {
+          if (!seenReasoning && chunk) {
+            seenReasoning = true;
+            formatsJob?.stage("reasoning", `${providerInfo.model} reasoning through spec formats...`);
+          }
+          formatsJob?.reasoningDelta(chunk, 1);
+        },
+        onTextDelta: (chunk) => {
+          if (!seenText && chunk) {
+            seenText = true;
+            formatsJob?.stage("streaming", `Streaming spec formats from ${providerInfo.model}...`);
+          }
+          formatsJob?.codeDelta(chunk, 1);
+        },
       });
+      formatsJob?.stage("verify", "Validating generated spec format variants...");
       const parsed = JSON.parse(stripCodeFences(rawText));
       if (parsed && typeof parsed === "object") {
         if (typeof parsed.proseSpec === "string" && parsed.proseSpec.trim().length > 20) {
@@ -283,7 +343,18 @@ export async function buildCapabilitySuite({
           architectureNotes = parsed.architectureNotes.trim();
         }
       }
-    } catch {}
+      formatsJob?.complete({
+        status: "complete",
+        cached: false,
+        message: `Generated 5 spec format variants for ${draft.mount}`,
+      });
+    } catch {
+      formatsJob?.complete({
+        status: "complete",
+        cached: true,
+        message: `Using deterministic spec format variants for ${draft.mount}`,
+      });
+    }
   }
 
   const openSpecTag = "<" + "script";
@@ -359,11 +430,15 @@ export async function buildCapabilitySuite({
   };
 
   // Stage 4: Synthesize and verify the browser WebIDL shim in node:vm
+  const preferredSynthTransport =
+    hostTransport?.installed && hostTransport?.manifest?.name
+      ? hostTransport.manifest.name
+      : draft.transport;
   const routerHasTargetTransport =
-    draft.transport === "auto" ||
-    draft.transport === "pure-js" ||
-    Boolean(router?.getTransport?.(draft.transport));
-  const synthTransport = routerHasTargetTransport ? draft.transport : "pure-js";
+    preferredSynthTransport === "auto" ||
+    preferredSynthTransport === "pure-js" ||
+    Boolean(router?.getTransport?.(preferredSynthTransport));
+  const synthTransport = routerHasTargetTransport ? preferredSynthTransport : "pure-js";
   const synthSpecInput = validateIdlSpecInput(
     {
       ...draft,
@@ -413,6 +488,7 @@ export async function buildCapabilitySuite({
     provider: providerInfo.provider,
     model: providerInfo.model,
     systemPromptChars: systemPrompt.length,
+    hostEnvironment,
     architectureNotes,
     meta: {
       slug: draft.slug,

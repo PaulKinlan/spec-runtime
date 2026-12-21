@@ -104,7 +104,7 @@ export function diagnoseDiagnosticEvent(rawEvent = {}, { router = null } = {}) {
     const idea = transport || mount || message;
     diagnosis = "Browser code invoked a capability whose OS/network operation is not backed by an installed Host Transport.";
     suggestedFixes.push(
-      "Open Runtime Host Transport Builder (/os-capabilities.html?tab=builder) with --allow-host-synthesis enabled to draft and hot-mount a host-* bridge.",
+      "Run via npm run start (enables --allow-host-synthesis) so /build.html auto-mounts verified host-* bridges, or click Approve & Hot-Mount on /build.html / /os-capabilities.html?tab=builder.",
       "Or assign transport='pure-js' in WebIDL Studio if the capability can execute entirely inside Chrome.",
     );
     healActions.push({ kind: "open-host-builder", label: "Open Host Builder", idea });
