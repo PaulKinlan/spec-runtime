@@ -83,7 +83,6 @@ export const DEMO_CATALOG = Object.freeze({
   "ambient-light": { group: "Reference & Comparison Demos", desc: "Quantized ambient light via SRI-pinned <link rel=\"capability-spec\">" },
   "ambient-light-proxy": { group: "Reference & Comparison Demos", desc: "Quantized ambient light via zero-spec window.api.ambientLight Proxy" },
   "compute-pressure": { group: "Reference & Comparison Demos", desc: "W3C PressureObserver via lazy <link rel=\"spec\"> Proxy trap" },
-  "compare-formats": { group: "Reference & Comparison Demos", desc: "Latency, SRI provenance, and assertion matrix across spec formats" },
   loading: { group: "Internal", desc: "Eager-synthesis navigation interstitial (internal route)" },
 });
 

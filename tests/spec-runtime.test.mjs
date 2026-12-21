@@ -68,9 +68,9 @@ test("spec-parser extracts inline webidl, inline prose, and SRI-verified externa
   assert.equal(proseSpecs[0].format, "prose");
   assert.equal(proseSpecs[0].mount, "navigator.heartRate");
 
-  const compareHtml = fs.readFileSync(path.join(DEMOS_DIR, "compare-formats.html"), "utf8");
-  const compareSpecs = await extractCapabilitySpecs(compareHtml, { baseUrl: "http://127.0.0.1/" });
-  assert.equal(compareSpecs.length, 0);
+  const aboutHtml = fs.readFileSync(path.join(DEMOS_DIR, "about.html"), "utf8");
+  const aboutSpecs = await extractCapabilitySpecs(aboutHtml, { baseUrl: "http://127.0.0.1/" });
+  assert.equal(aboutSpecs.length, 0);
 
   const multiHtml = `<!doctype html><html><head>
     <script type="text/spec" data-mount="navigator.thermal" data-transport="macos-thermal" data-format="webidl">interface T {}</script>
@@ -1221,7 +1221,7 @@ test("GET /api/nav-status reports eager cache status, useCache overrides, lazy/p
     assert.deepEqual(cpBody.mounts, []);
 
     // (e) Zero-spec proxy pages -> eager: false, cached: true, needsSynthesis: false
-    for (const p of ["/heart-rate-proxy.html", "/window-api.html", "/compare-formats.html"]) {
+    for (const p of ["/heart-rate-proxy.html", "/window-api.html", "/about.html"]) {
       const res = await fetch(`${origin}/api/nav-status?page=${encodeURIComponent(p)}`);
       assert.equal(res.status, 200, `Expected 200 for /api/nav-status?page=${p}`);
       const body = await res.json();
@@ -1282,7 +1282,7 @@ test("UI hygiene & static invariants across DEMOS_DIR", async () => {
   );
 
   // (d) All 27 demo HTML pages include <body data-page=... and <div class="wb-shell">
-  assert.equal(htmlFiles.length, 27, `Expected 27 demo HTML pages, found ${htmlFiles.length}`);
+  assert.equal(htmlFiles.length, 26, `Expected 26 demo HTML pages, found ${htmlFiles.length}`);
   for (const file of htmlFiles) {
     const text = fs.readFileSync(path.join(DEMOS_DIR, file), "utf8");
     assert.match(text, /<body\b[^>]*\bdata-page=/i, `${file} must include <body data-page=...`);

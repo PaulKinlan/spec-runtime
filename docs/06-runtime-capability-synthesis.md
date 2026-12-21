@@ -86,7 +86,7 @@ The runnable prototype in [`../`](../README.md) validates four distinct hardware
 | **W3C Compute Pressure** (`window.PressureObserver`) | `macos-thermal`: `ProcessInfo.thermalState` subscription (`nominal`..`critical`) | Deferred synthesis via JavaScript [`Proxy`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy) (`construct`/`get` traps) that fetches and compiles the spec only when `observe("cpu")` runs | Lazy `<link rel="spec" data-mount="window.PressureObserver">` (`demos/compute-pressure.html` + `demos/specs/w3c-compute-pressure.spec.md`) |
 | **Dynamic Discovery Playground** (`window.api.*`) | All 4 transports (`macos-thermal`, `macos-haptics`, `macos-ambient-light`, `ble-gatt`) plus multi-transport composition & explicit refusal | Automatically scraping surrounding page `<script>` context at unannounced `window.api.*` call sites to infer API shapes onto allowlisted host transports, refusing unbridged calls (`CapabilityUnavailableError`), and exporting frozen `<script type="text/spec">` blocks | Zero-declaration recursive `new Proxy()` (`demos/window-api.html`) |
 
-### Measuring Format Tradeoffs (`compare-formats.html`)
+### Measuring Format Tradeoffs (`/build.html` & `/api/provenance`)
 Comparing `heart-rate.html` (`data-format="webidl"`), `heart-rate-prose.html` (`data-format="prose"`), and `ambient-light.html` (`<link rel="capability-spec" integrity="sha384-...">`) over `/api/provenance` captures:
 - First-attempt pass rate in the isolated `node:vm` verifier (and retry frequency).
 - Cold synthesis duration vs. `< 5ms` disk cache hit latency.

@@ -28,7 +28,6 @@ export const SSR_SKIP_PLAYGROUND_PAGES = new Set([
   "/hf-api-studio.html",
   "/spec-labs.html",
   "/loading.html",
-  "/compare-formats.html",
 ]);
 
 const MICRO_STEP_LABELS = ["1.Parse", "2.Plan", "3.Stream", "4.Verify", "5.Mount"];

@@ -32,7 +32,6 @@ export const NAV_GROUPS = [
       { id: "window-api", label: "Live App IDE", href: "/window-api.html", badge: "IDE", group: "Build New APIs" },
       { id: "spec-labs", label: "Spec Labs", href: "/spec-labs.html", badge: "Labs", group: "Build New APIs" },
       { id: "primitive-lab", label: "Primitives & Canvas Lab", href: "/primitive-lab.html", badge: "CSS + JS", group: "Build New APIs" },
-      { id: "compare", label: "Compare Formats", href: "/compare-formats.html", group: "Build New APIs" },
     ],
   },
   {
@@ -125,7 +124,6 @@ export const PAGE_FLOW_META = {
   "/hf-api-studio.html": { declaration: "HF Model -> WebIDL", loadTiming: "Transformers.js, WebGPU Kernel, or HF Router", transports: "pure-js (WebGPU / WASM) or HF proxy" },
   "/spec-labs.html": { declaration: "Spec Verification Labs", loadTiming: "Server & VM APIs", transports: "Middleware + VM + DevRel" },
   "/primitive-lab.html": { declaration: "CSS / Canvas / Pure-JS", loadTiming: "Instant static + Blob import", transports: "None (pure browser)" },
-  "/compare-formats.html": { declaration: "Artifact Provenance", loadTiming: "Reads /api/provenance", transports: "All cached artifacts" },
   "/loading.html": { declaration: "CDP Document Intercept", loadTiming: "Streaming pre-load", transports: "Pending target" },
   "/heart-rate.html": { declaration: "Inline WebIDL", loadTiming: "Eager (CDP Document)", transports: "ble-gatt" },
   "/heart-rate-prose.html": { declaration: "Inline Prose", loadTiming: "Eager (CDP Document)", transports: "ble-gatt" },

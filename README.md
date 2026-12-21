@@ -156,7 +156,7 @@ Switch providers via `--provider`, `--model`, `--reasoning=<auto|none|minimal|lo
 - **Start Here & Authoring:** `/` (Overview & API Composer), `/about.html` (Two-Half Architecture Guide), `/build.html` (Generate all 5 formats + preview from one prompt), `/docs.html` (Reference Docs), `/transports.html` (Transport Directory & RPC Schemas).
 - **Studios & Labs:** `/idl-studio.html` (WebIDL Studio with 24 starter templates & Runtime Host Builder), `/hf-api-studio.html` (Hugging Face / `webai.show` model -> typed WebIDL APIs), `/window-api.html` (Split-Pane Live App IDE & `window.api.*` Playground), `/spec-labs.html` (7-tab Spec Labs: Fault Sim, Differential WPT Interop, Ergonomics A/B, Boundary Audit, Engine Graduation, Surfaces/Origin Trial, DX Friction Rehearsal), `/os-capabilities.html` (6-tab OS Capabilities Playground), `/primitive-lab.html` (HTML-in-Canvas, `CSS.paintWorklet`, `CSS.highlights`, and 5 pure-software JS primitives).
 - **Multi-API App Testbeds:** `/app-workout.html` (Workout Coach), `/app-reader.html` (Focus Reader), `/app-ai-studio.html` (Local AI Studio), `/app-desk-control.html` (Desk Hub).
-- **Baseline & Format Comparison Demos:** `/heart-rate.html` (`-proxy`, `-prose`), `/haptics.html` (`-proxy`), `/thermal.html` (`-proxy`), `/ambient-light.html` (`-proxy`), `/compute-pressure.html`, `/compare-formats.html`, `/loading.html`.
+- **Baseline & Format Comparison Demos:** `/heart-rate.html` (`-proxy`, `-prose`), `/haptics.html` (`-proxy`), `/thermal.html` (`-proxy`), `/ambient-light.html` (`-proxy`), `/compute-pressure.html`, `/loading.html`.
 
 </details>
 

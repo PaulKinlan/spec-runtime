@@ -15,7 +15,6 @@ const SKIP_PLAYGROUND_PAGES = new Set([
   "/hf-api-studio.html",
   "/spec-labs.html",
   "/loading.html",
-  "/compare-formats.html",
 ]);
 
 export function mountActivityHud({ expandedByDefault = false, container = null, onConnected = null } = {}) {

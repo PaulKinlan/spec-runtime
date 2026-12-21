@@ -4756,28 +4756,6 @@ pre.code-block {
   }
 }
 
-.compare-table-wrap {
-  min-height: 18rem;
-  max-height: 26rem;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  margin: 0.75rem 0 1rem;
-}
-
-.compare-table {
-  width: 100%;
-  table-layout: fixed;
-  margin: 0;
-  border: 0;
-}
-
-.compare-table th,
-.compare-table td {
-  overflow-wrap: anywhere;
-}
-
 .hf-workspace-anchor {
   scroll-margin-top: calc(var(--topbar-h, 56px) + 16px);
   margin-top: 0;

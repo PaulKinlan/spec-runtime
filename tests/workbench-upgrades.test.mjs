@@ -802,15 +802,8 @@ test("Preview srcdoc iframe shares parent window.api proxy across runs without r
   assert.equal(workbenchJs.includes("streamToggleDot.hidden"), false);
   assert.ok(sharedCss.includes("#prim-detect-bar"));
   assert.ok(sharedCss.includes("#prim-proposed-syntax"));
-  assert.ok(sharedCss.includes(".compare-table-wrap"));
-  assert.ok(sharedCss.includes(".compare-table"));
   assert.ok(sharedCss.includes("#hf-catalog-badge"));
   assert.match(sharedCss, /\.hf-model-grid\s*\{[^}]*overflow-y:\s*auto/s);
-
-  const compareFormatsHtml = fs.readFileSync(path.join(DEMOS_DIR, "compare-formats.html"), "utf8");
-  assert.ok(compareFormatsHtml.includes("compare-table-wrap"));
-  assert.ok(compareFormatsHtml.includes('class="compare-table"'));
-  assert.ok(compareFormatsHtml.includes("<colgroup>"));
 
   // Public HTTPS response header sanitization & redirect guard
   const injectedHtml = `<!doctype html><html><head><script data-spec-mount="window.demo" data-spec-hash="abc">window.__x=1;</script></head><body></body></html>`;
