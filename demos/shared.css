@@ -4735,14 +4735,36 @@ pre.code-block {
 
 .build-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
   gap: 0.75rem;
-  min-height: max(36rem, calc(100dvh - 210px));
+  height: clamp(46rem, 82dvh, 72rem);
+  min-height: 46rem;
   align-items: stretch;
 }
 
 .build-preview-pane {
-  min-height: max(36rem, calc(100dvh - 210px));
+  min-height: 0;
+  height: 100%;
+}
+
+#build-left-pane {
+  min-height: 0;
+  height: 100%;
+}
+
+#build-left-pane > .studio-ide-pane-body {
+  overflow: hidden;
+}
+
+#build-left-pane .studio-ide-editor-host .wb-ce-body {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 14rem;
+}
+
+#build-left-pane .build-host-panel {
+  max-height: 14rem;
+  overflow-y: auto;
 }
 
 .build-preview-body {
@@ -4754,8 +4776,9 @@ pre.code-block {
 .build-preview-body .studio-ide-preview-frame {
   border: none;
   border-radius: 0;
-  min-height: clamp(32rem, 68dvh, 54rem);
+  min-height: 0;
   height: 100%;
+  flex: 1 1 auto;
 }
 
 .build-console-drawer {
@@ -5045,22 +5068,54 @@ pre.code-block {
 @container (max-width: 900px) {
   .build-workspace {
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
     min-height: auto;
   }
 
   .build-preview-pane {
-    min-height: 30rem;
+    height: auto;
+    min-height: clamp(42rem, 78dvh, 64rem);
+  }
+
+  .build-preview-body .studio-ide-preview-frame {
+    min-height: clamp(38rem, 72dvh, 60rem);
+    height: 100%;
+  }
+
+  #build-left-pane {
+    height: auto;
+    min-height: 34rem;
+  }
+
+  #build-left-pane .studio-ide-editor-host .wb-ce-body {
+    min-height: 22rem;
   }
 }
 
 @media (max-width: 1020px) {
   .build-workspace {
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
     min-height: auto;
   }
 
   .build-preview-pane {
-    min-height: 30rem;
+    height: auto;
+    min-height: clamp(42rem, 78dvh, 64rem);
+  }
+
+  .build-preview-body .studio-ide-preview-frame {
+    min-height: clamp(38rem, 72dvh, 60rem);
+    height: 100%;
+  }
+
+  #build-left-pane {
+    height: auto;
+    min-height: 34rem;
+  }
+
+  #build-left-pane .studio-ide-editor-host .wb-ce-body {
+    min-height: 22rem;
   }
 
   .build-compose-row {

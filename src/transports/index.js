@@ -42,6 +42,32 @@ const DEFAULT_TRANSPORTS = [
 
 const BUILTIN_TRANSPORT_NAMES = new Set(DEFAULT_TRANSPORTS.map((t) => t.name));
 
+const REDACT_PARAM_KEY_RE = /(?:token|secret|key|password|auth|cookie)/i;
+
+function summarizeRpcParams(params) {
+  if (!params || typeof params !== "object" || Array.isArray(params)) {
+    const raw = params === undefined ? "" : String(params);
+    return raw.length > 140 ? `${raw.slice(0, 137)}...` : raw;
+  }
+  const parts = [];
+  for (const [k, v] of Object.entries(params)) {
+    if (REDACT_PARAM_KEY_RE.test(k)) {
+      parts.push(`${k}:[REDACTED]`);
+    } else if (typeof v === "string") {
+      const s = v.length > 60 ? `${v.slice(0, 57)}...` : v;
+      parts.push(`${k}:${JSON.stringify(s)}`);
+    } else if (typeof v === "number" || typeof v === "boolean" || v === null) {
+      parts.push(`${k}:${String(v)}`);
+    } else if (Array.isArray(v)) {
+      parts.push(`${k}:[array:${v.length}]`);
+    } else if (typeof v === "object") {
+      parts.push(`${k}:{...}`);
+    }
+  }
+  const out = parts.join(", ");
+  return out.length > 140 ? `${out.slice(0, 137)}...` : out;
+}
+
 export class TransportRouter {
   constructor({
     transports = DEFAULT_TRANSPORTS,
@@ -416,18 +442,24 @@ export class TransportRouter {
     if (!transport || typeof transport.call !== "function") {
       throw new Error(`Unknown transport '${transportName}'`);
     }
+    const t0 = Date.now();
+    const paramSummary = summarizeRpcParams(params);
     try {
       await this.requireConsent(cleanOrigin, transportName);
+      this.onActivity?.({ kind: "rpc-start", origin: cleanOrigin, transport: transportName, method, paramSummary });
       const result = await this.middleware.interceptCall(
         { origin: cleanOrigin, transport: transportName, method, params },
         () => transport.call(method, params, { origin: cleanOrigin }),
       );
-      this.#audit({ origin: cleanOrigin, transport: transportName, method, ok: true });
-      this.onActivity?.({ kind: "rpc-call", origin: cleanOrigin, transport: transportName, method, ok: true });
+      const ms = Date.now() - t0;
+      this.#audit({ origin: cleanOrigin, transport: transportName, method, ok: true, ms });
+      this.onActivity?.({ kind: "rpc-call", origin: cleanOrigin, transport: transportName, method, ok: true, ms, paramSummary });
       return result;
     } catch (err) {
-      this.#audit({ origin: cleanOrigin, transport: transportName, method, ok: false, error: err?.code || err?.message });
-      this.onActivity?.({ kind: "rpc-error", origin: cleanOrigin, transport: transportName, method, ok: false, error: err?.code || err?.message });
+      const ms = Date.now() - t0;
+      const errText = err?.code ? `${err.code}: ${err.message}` : String(err?.message || err);
+      this.#audit({ origin: cleanOrigin, transport: transportName, method, ok: false, ms, error: errText });
+      this.onActivity?.({ kind: "rpc-error", origin: cleanOrigin, transport: transportName, method, ok: false, ms, paramSummary, error: errText });
       throw err;
     }
   }
@@ -438,6 +470,8 @@ export class TransportRouter {
     if (!transport || typeof transport.subscribe !== "function") {
       throw new Error(`Transport '${transportName}' does not support subscriptions`);
     }
+    const t0 = Date.now();
+    const paramSummary = summarizeRpcParams(params);
     try {
       await this.requireConsent(cleanOrigin, transportName);
       const controller = new AbortController();
@@ -450,13 +484,16 @@ export class TransportRouter {
         if (typeof stopInner === "function") stopInner();
         this.activeSubscriptions.delete(subId);
       };
+      const ms = Date.now() - t0;
       this.activeSubscriptions.set(subId, { origin: cleanOrigin, transport: transportName, stop });
-      this.#audit({ origin: cleanOrigin, transport: transportName, method: `subscribe:${method}`, ok: true });
-      this.onActivity?.({ kind: "subscribe", origin: cleanOrigin, transport: transportName, method, ok: true });
+      this.#audit({ origin: cleanOrigin, transport: transportName, method: `subscribe:${method}`, ok: true, ms });
+      this.onActivity?.({ kind: "subscribe", origin: cleanOrigin, transport: transportName, method, ok: true, ms, paramSummary });
       return stop;
     } catch (err) {
-      this.#audit({ origin: cleanOrigin, transport: transportName, method: `subscribe:${method}`, ok: false, error: err?.code || err?.message });
-      this.onActivity?.({ kind: "rpc-error", origin: cleanOrigin, transport: transportName, method, ok: false, error: err?.code || err?.message });
+      const ms = Date.now() - t0;
+      const errText = err?.code ? `${err.code}: ${err.message}` : String(err?.message || err);
+      this.#audit({ origin: cleanOrigin, transport: transportName, method: `subscribe:${method}`, ok: false, ms, error: errText });
+      this.onActivity?.({ kind: "rpc-error", origin: cleanOrigin, transport: transportName, method, ok: false, ms, paramSummary, error: errText });
       throw err;
     }
   }

@@ -138,14 +138,20 @@ export function ensureHttpWindowApiFallback() {
             new TypeError("Call a nested property on window.api.*, for example window.api.system.getThermalSummary()"),
           );
         }
-        const hadUserActivation = Boolean(navigator.userActivation?.isActive || window.__specCapturedUserActivation);
+        const hasLiveUserActivation = () => Boolean(
+          navigator.userActivation?.isActive ||
+          window.__specCapturedUserActivation ||
+          (window.__specActivePreviewWin && !window.__specActivePreviewWin.closed && window.__specActivePreviewWin.navigator?.userActivation?.isActive)
+        );
+        const hadUserActivation = hasLiveUserActivation();
         const callerContext = callerContextHint || "";
 
         return (async () => {
           async function invokeMaterialized(entry) {
             entry.callCount += 1;
             const t0 = typeof performance !== "undefined" && performance?.now ? performance.now() : Date.now();
-            window.__specCapturedUserActivation = hadUserActivation;
+            const prevCaptured = Boolean(window.__specCapturedUserActivation);
+            window.__specCapturedUserActivation = Boolean(hadUserActivation || prevCaptured);
             try {
               const value = await entry.fn(...rawArgs);
               const durationMs = Math.max(
@@ -160,7 +166,7 @@ export function ensureHttpWindowApiFallback() {
               );
               return value;
             } finally {
-              window.__specCapturedUserActivation = false;
+              window.__specCapturedUserActivation = prevCaptured;
             }
           }
 
@@ -355,6 +361,7 @@ export function buildIdePreviewSrcdoc({
     "  const markParentActivation = () => {",
     "    try {",
     "      if (!parentWin) return;",
+    "      parentWin.__specActivePreviewWin = window;",
     "      parentWin.__specCapturedUserActivation = true;",
     "      if (activationTimer) clearTimeout(activationTimer);",
     "      activationTimer = setTimeout(() => {",
@@ -362,7 +369,7 @@ export function buildIdePreviewSrcdoc({
     "      }, 1500);",
     "    } catch {}",
     "  };",
-    "  for (const evtName of ['pointerdown', 'click', 'keydown']) {",
+    "  for (const evtName of ['pointerdown', 'mousedown', 'click', 'keydown', 'submit']) {",
     "    window.addEventListener(evtName, markParentActivation, { capture: true, passive: true });",
     "  }",
     "  const shouldSkipBind = (val, prop) => {",

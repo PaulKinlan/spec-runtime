@@ -126,6 +126,7 @@
                 </div>
                 <div class="studio-actions">
                   <button type="button" class="primary wb-btn-sm" id="btn-banner-approve-host" hidden>Approve, Hot-Mount &amp; Wire Shim</button>
+                  <button type="button" class="wb-btn-sm" id="btn-banner-rebuild-host" hidden>Synthesize Fresh Bridge</button>
                   <button type="button" class="wb-btn-sm" id="btn-banner-inspect-host">Inspect Host</button>
                 </div>
               </div>
@@ -258,7 +259,7 @@
   </dialog>
 
   <script type="module">
-    import { callHostTransport } from "/api-playground.js";
+    import { callHostTransportHttp } from "/api-playground.js";
     import { enhanceCodeEditor } from "/code-editor.js";
     import { buildIdePreviewSrcdoc, ensureHttpWindowApiFallback } from "/ide-runtime.js";
     import { mountProvenancePanel } from "/provenance-panel.js";
@@ -294,7 +295,7 @@
     if (typeof window.__specRuntimeCall !== "function") {
       Object.defineProperty(window, "__specRuntimeCall", {
         configurable: true,
-        value: (transport, method, params) => callHostTransport(transport, method, params),
+        value: (transport, method, params) => callHostTransportHttp(transport, method, params),
       });
     }
     if (typeof window.__specRuntimeSubscribe !== "function") {
@@ -316,6 +317,54 @@
         URL.revokeObjectURL(blobUrl);
       }
       window.dispatchEvent(new CustomEvent("spec-materialized", { detail: { mount: mountPath, source: "build-suite" } }));
+    }
+
+    function recordSuiteForInspector(suite) {
+      if (!suite) return;
+      const mount = suite.meta?.mount || suite.draft?.mount || "navigator.custom";
+      const transport = suite.hostTransport?.manifest?.name || suite.meta?.transport || suite.draft?.transport || "pure-js";
+      if (!(window.__specMountedShims instanceof Map)) {
+        window.__specMountedShims = new Map();
+      }
+      if (suite.shim?.code) {
+        window.__specMountedShims.set(mount, {
+          mount,
+          transport,
+          code: suite.shim.code,
+          provenance: suite.shim.provenance || null,
+        });
+      }
+      if (suite.hostTransport?.manifest) {
+        window.__specActiveHostTransport = {
+          ...suite.hostTransport.manifest,
+          installed: Boolean(suite.hostTransport.installed),
+        };
+      } else {
+        window.__specActiveHostTransport = null;
+      }
+      if (!Array.isArray(navigator.__specProvenance)) {
+        Object.defineProperty(navigator, "__specProvenance", { value: [], configurable: true });
+      }
+      const p = suite.shim?.provenance || {};
+      const entry = {
+        ...p,
+        mount,
+        transport,
+        format: p.format || "webidl",
+        sourceKind: p.sourceKind || "build-suite",
+        materialized: true,
+        provider: p.provider || suite.provider || "mock",
+        model: p.model || suite.model || "default",
+        verification: p.verification || suite.shim?.verification || null,
+        code: suite.shim?.code || "",
+      };
+      const existingIdx = navigator.__specProvenance.findIndex((item) => item?.mount === mount);
+      if (existingIdx >= 0) {
+        navigator.__specProvenance[existingIdx] = entry;
+      } else {
+        navigator.__specProvenance.push(entry);
+      }
+      window.dispatchEvent(new CustomEvent("spec-materialized", { detail: { mount, source: "build-suite" } }));
     }
 
     const promptInput = document.getElementById("build-prompt");
@@ -353,6 +402,7 @@
     const hostBannerBadgeEl = document.getElementById("build-host-banner-badge");
     const hostBannerTextEl = document.getElementById("build-host-banner-text");
     const btnBannerApproveHost = document.getElementById("btn-banner-approve-host");
+    const btnBannerRebuildHost = document.getElementById("btn-banner-rebuild-host");
     const btnBannerInspectHost = document.getElementById("btn-banner-inspect-host");
     const variantCodeEl = document.getElementById("build-variant-code");
     const rationaleEl = document.getElementById("build-rationale");
@@ -700,7 +750,7 @@ button:hover { background: var(--accent-hover); border-color: var(--accent-hover
 .proxy-section { display: flex; flex-direction: column; gap: 6px; }
 .proxy-output-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .proxy-code { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; overflow: auto; white-space: pre-wrap; }
-.proxy-out { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); border: 1px solid var(--code-border); color: var(--code-fg); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; line-height: 1.5; min-height: 180px; max-height: 460px; overflow: auto; white-space: pre-wrap; word-break: break-word; }`,
+.proxy-out { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); border: 1px solid var(--code-border); color: var(--code-fg); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; line-height: 1.5; min-height: 140px; overflow-x: auto; overflow-y: visible; white-space: pre-wrap; overflow-wrap: anywhere; }`,
         js: `const out = document.getElementById("proxy-out");
 const stateBadge = document.getElementById("proxy-state");
 const copyBtn = document.getElementById("btn-proxy-copy");
@@ -712,7 +762,7 @@ copyBtn?.addEventListener("click", async () => {
     setTimeout(() => { copyBtn.textContent = prev; }, 1200);
   } catch {}
 });
-async function runProxyCall() {
+async function runProxyCall({ autoRun = false } = {}) {
   const t0 = performance.now();
   stateBadge.textContent = "Running...";
   stateBadge.className = "proxy-badge warn";
@@ -728,14 +778,21 @@ ${snippet.split("\n").map((l) => `      ${l}`).join("\n")}
     return res;
   } catch (err) {
     const ms = Math.round(performance.now() - t0);
+    const errMsg = String(err?.message || err);
+    if (autoRun && (err?.code === "UserActivationRequired" || /UserActivationRequired/i.test(errMsg))) {
+      stateBadge.textContent = "Click to Run";
+      stateBadge.className = "proxy-badge warn";
+      out.textContent = 'Click "Run Proxy Call" to invoke (requires user click).';
+      return null;
+    }
     stateBadge.textContent = (err?.code || err?.name || "Error") + " (" + ms + "ms)";
     stateBadge.className = "proxy-badge err";
-    out.textContent = (err?.code || err?.name || "Error") + ": " + (err?.message || err);
+    out.textContent = (err?.code || err?.name || "Error") + ": " + errMsg;
     throw err;
   }
 }
-document.getElementById("btn-proxy-run").addEventListener("click", () => { runProxyCall().catch(() => {}); });
-return await runProxyCall();`,
+document.getElementById("btn-proxy-run").addEventListener("click", () => { runProxyCall({ autoRun: false }).catch(() => {}); });
+return await runProxyCall({ autoRun: true });`,
       };
     }
 
@@ -941,6 +998,19 @@ return await runProxyCall();`,
       const ht = currentSuite?.hostTransport;
       const m = ht?.manifest;
       if (!m?.name) {
+        const reused = currentSuite?.meta?.transport || "";
+        if (reused.startsWith("host-")) {
+          hostBannerEl.hidden = false;
+          hostBannerEl.className = "build-host-banner is-pending";
+          hostBannerBadgeEl.className = "badge warn";
+          hostBannerBadgeEl.textContent = "Reused Live";
+          hostBannerTextEl.textContent = `Reused existing host bridge ${reused}. Click Synthesize Fresh Bridge if it is outdated or missing features.`;
+          btnBannerApproveHost.hidden = true;
+          btnBannerRebuildHost.hidden = false;
+          btnBannerRebuildHost.disabled = false;
+          btnBannerRebuildHost.textContent = "Synthesize Fresh Bridge";
+          return;
+        }
         hostBannerEl.hidden = true;
         return;
       }
@@ -954,6 +1024,9 @@ return await runProxyCall();`,
         hostBannerBadgeEl.textContent = ht.autoMounted ? "Auto-Mounted" : "Live";
         hostBannerTextEl.textContent = `Host bridge ${m.name} is live${cliNote}`;
         btnBannerApproveHost.hidden = true;
+        btnBannerRebuildHost.hidden = false;
+        btnBannerRebuildHost.disabled = false;
+        btnBannerRebuildHost.textContent = "Rebuild Bridge";
       } else {
         const passed = Boolean(ht.audit?.ok && ht.verification?.ok);
         hostBannerEl.className = "build-host-banner is-pending";
@@ -964,6 +1037,9 @@ return await runProxyCall();`,
           : `Host bridge ${m.name} failed verification${ht.autoMountError ? `: ${ht.autoMountError}` : ""}. Inspect details before mounting.`;
         btnBannerApproveHost.hidden = !passed;
         btnBannerApproveHost.disabled = !passed;
+        btnBannerRebuildHost.hidden = false;
+        btnBannerRebuildHost.disabled = false;
+        btnBannerRebuildHost.textContent = "Rebuild Bridge";
       }
     }
 
@@ -1020,6 +1096,7 @@ return await runProxyCall();`,
         if (window.api && typeof window.api.__reset === "function") {
           window.api.__reset();
         }
+        recordSuiteForInspector(currentSuite);
         await loadTransportOptions();
         updateVariantView();
         updateHostBanner();
@@ -1037,6 +1114,7 @@ return await runProxyCall();`,
 
     btnApproveHost.addEventListener("click", () => approveAndWireHostTransport());
     btnBannerApproveHost.addEventListener("click", () => approveAndWireHostTransport());
+    btnBannerRebuildHost.addEventListener("click", () => runBuildSuite({ forceNewHost: true }));
     btnBannerInspectHost.addEventListener("click", () => {
       setSideMode("contracts");
       activeVariantTab = "hostTransport";
@@ -1118,9 +1196,10 @@ return await runProxyCall();`,
       URL.revokeObjectURL(url);
     });
 
-    async function runBuildSuite() {
+    async function runBuildSuite({ forceNewHost = false } = {}) {
       const prompt = promptInput.value.trim() || "Expose system thermal throttling and battery discharge rate on navigator.powerGuard with start() and reading events.";
       promptInput.value = prompt;
+      const forceHost = Boolean(forceNewHost || transportSel.value === "new-host");
       const origText = btnBuild.textContent;
       const t0 = performance.now();
       btnBuild.disabled = true;
@@ -1186,8 +1265,8 @@ return await runProxyCall();`,
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             prompt,
-            preferredTransport: transportSel.value,
-            includeHostTransport: includeHostChk.checked ? "auto" : false,
+            preferredTransport: forceHost ? "auto" : transportSel.value,
+            includeHostTransport: forceHost ? true : (includeHostChk.checked ? "auto" : false),
             saveToStudio: saveStudioChk.checked,
           }),
         });
@@ -1221,6 +1300,7 @@ return await runProxyCall();`,
           await loadTransportOptions();
         }
         if (activeVariantTab === "hostTransport" && !data.hostTransport) activeVariantTab = "webidl";
+        recordSuiteForInspector(currentSuite);
         updateVariantView();
         updateHostBanner();
         await runPreview();
@@ -1341,6 +1421,13 @@ return await runProxyCall();`,
             desc: "Browser-only primitive with no Node host RPC",
             mono: true,
           }),
+          makeRichSelectOption({
+            value: "new-host",
+            title: "Synthesize fresh host-* bridge",
+            badge: "fresh",
+            badgeKind: "warn",
+            desc: "Always draft & verify a new host-* transport (ignore existing host-*)",
+          }),
           ...list.map((t) =>
             makeRichSelectOption({
               value: t.name,
@@ -1372,6 +1459,15 @@ return await runProxyCall();`,
         if (env.distro?.prettyName) extra.push(env.distro.prettyName);
         if (env.desktop?.compositor && env.desktop.compositor !== "unknown") extra.push(env.desktop.compositor);
         buildHostEnvBadge.textContent = `Host: ${osLabel}${extra.length ? ` (${extra.join(" · ")})` : ""}`;
+        const tipParts = [];
+        if (env.agentDocs?.length) tipParts.push(`${env.agentDocs.length} AGENTS.md/doc(s)`);
+        if (env.agentSkills?.length) tipParts.push(`${env.agentSkills.length} skill(s)`);
+        if (env.distroPlugins?.length) tipParts.push(`${env.distroPlugins.length} system plugin(s)`);
+        if (env.distroCliTotal) tipParts.push(`${env.distroCliTotal} distro CLI(s)`);
+        if (env.guidanceProfileIds?.length) tipParts.push(`${env.guidanceProfileIds.length} arch/OS guidance profile(s)`);
+        buildHostEnvBadge.title = tipParts.length
+          ? `Discovered: ${tipParts.join(", ")}`
+          : `Host environment: ${osLabel}`;
       } catch {}
     }
 

@@ -248,6 +248,45 @@ test("buildIdlSpecDemo and generateIdeDemo with specContext produce valid, zero-
   assert.match(generated.demo.specHtml, /data-mount="window\.networkDns"/);
   assert.match(generated.demo.js, /window\.networkDns/);
   assertValidModuleJs(generated.demo.js, "generateIdeDemo:specContext");
+
+  // Complex WebIDL with enum, nested dictionary, sequence<Dict>, AbortSignal, and 0-arg + parameterized methods
+  const complexBuilt = buildIdlSpecDemo({
+    specContext: {
+      slug: "agent-manager",
+      title: "Agent Manager",
+      mount: "navigator.agentManager",
+      transport: "host-agent-manager",
+      idl: [
+        'enum ChatRole { "system", "user", "assistant" };',
+        "dictionary ChatMessage { required ChatRole role; required DOMString content; };",
+        "dictionary ChatOptions {",
+        "  required DOMString providerId;",
+        "  DOMString model;",
+        "  required sequence<ChatMessage> messages;",
+        "  double temperature;",
+        "  AbortSignal signal;",
+        "};",
+        "[Exposed=Window]",
+        "interface AgentManager {",
+        "  Promise<sequence<object>> listProviders();",
+        "  Promise<object> chat(ChatOptions options);",
+        "};",
+      ].join("\n"),
+    },
+  });
+  const complexValidated = validateIdeDemoInput(complexBuilt.demo);
+  assert.equal(FORBIDDEN_DOM_SINK_RE.test(complexValidated.js), false);
+  assertValidModuleJs(complexValidated.js, "buildIdlSpecDemo:complex-dict");
+  assert.match(complexValidated.html, /id="btn-out-formatted"/);
+  assert.match(complexValidated.html, /id="btn-out-raw"/);
+  assert.match(complexValidated.html, /id="discovered-ids"/);
+  assert.match(complexValidated.html, /id="quick-actions"/);
+  assert.match(complexValidated.js, /"seqItemDictFields"/);
+  assert.match(complexValidated.js, /"providerId"/);
+  assert.equal(complexValidated.js.includes('"AbortSignal"'), false, "AbortSignal should be excluded from generated form fields");
+  assert.equal(complexValidated.css.includes("max-height: 420px"), false, "output-box must not trap vertical scrolling");
+  assert.match(complexValidated.js, /createSequenceDictBuilder/);
+  assert.match(complexValidated.js, /renderFormattedOutput/);
 });
 
 test("POST /api/discover-api and POST /api/ide-generate (specContext) work end-to-end on demo-server", async () => {

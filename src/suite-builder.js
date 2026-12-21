@@ -29,7 +29,7 @@ function computeSriSha384(text) {
   return `sha384-${b64}`;
 }
 
-export function buildSuiteSystemPrompt(router = null, hostEnv = null) {
+export function buildSuiteSystemPrompt(router = null, hostEnv = null, query = "") {
   const effectiveHostEnv = hostEnv || probeHostEnvironment();
   const schemas = router ? router.listTransportSchemas() : [];
   const transportCatalogText = schemas.length
@@ -49,7 +49,7 @@ export function buildSuiteSystemPrompt(router = null, hostEnv = null) {
     "You architect proposed Web Capabilities inside Spec Runtime.",
     "",
     "0. HOST ENVIRONMENT (LIVE MACHINE)",
-    formatHostEnvironmentForPrompt(effectiveHostEnv),
+    formatHostEnvironmentForPrompt(effectiveHostEnv, { query }),
     "",
     "1. TWO-HALF SECURITY ARCHITECTURE",
     "- Untrusted Chrome Renderer: Executes page JS alongside synthesized shims on navigator.* / window.* / window.api.*.",
@@ -192,7 +192,7 @@ export async function buildCapabilitySuite({
 
   const providerInfo = resolveProvider(env, llmOptions);
   const hostEnvironment = probeHostEnvironment();
-  const systemPrompt = buildSuiteSystemPrompt(router, hostEnvironment);
+  const systemPrompt = buildSuiteSystemPrompt(router, hostEnvironment, cleanPrompt);
 
   // Stage 1: Draft validated WebIDL contract
   const drafted = await draftWebIdlFromDescription({

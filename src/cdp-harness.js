@@ -367,7 +367,18 @@ const CLIENT_RPC_SHIM = `(() => {
       new Promise((resolve, reject) => {
         const id = nextId++;
         pending.set(id, { resolve, reject });
-        window.__specHostRpc(JSON.stringify({ kind: "call", id, transport, method, params }));
+        const hasRealActivation = Boolean(
+          (typeof navigator !== "undefined" && navigator.userActivation?.isActive) ||
+          window.__specCapturedUserActivation ||
+          (window.__specActivePreviewWin && !window.__specActivePreviewWin.closed && window.__specActivePreviewWin.navigator?.userActivation?.isActive)
+        );
+        const finalParams =
+          hasRealActivation &&
+          (params === null || params === undefined || (typeof params === "object" && !Array.isArray(params))) &&
+          typeof params?.userActivation !== "boolean"
+            ? { ...(params && typeof params === "object" ? params : {}), userActivation: true }
+            : params;
+        window.__specHostRpc(JSON.stringify({ kind: "call", id, transport, method, params: finalParams }));
       }),
   });
 

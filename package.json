@@ -45,6 +45,7 @@
     "verify:public:live": "node src/verify-public-e2e.js --url=https://spec-runtime-standalone.kinlan-test.workers.dev",
     "verify:browser": "node src/verify-browser-e2e.js",
     "test": "node --test tests/*.test.mjs",
+    "clean": "node -e \"import('node:fs').then(fs => { fs.rmSync('.cache', { recursive: true, force: true }); console.log('[spec-runtime] cleaned .cache/'); })\"",
     "build-helpers": "node src/build-helpers.js"
   },
   "dependencies": {

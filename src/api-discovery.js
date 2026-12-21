@@ -1389,10 +1389,17 @@ export function synthesizeDiscoveredApiMock(request, plan) {
       return { ok: true, stop: () => { active = false; try { unsub(); } catch {} } };
     }
     const params = typeof args[0] === "object" && args[0] !== null && !Array.isArray(args[0])
-      ? args[0]
+      ? { ...args[0] }
       : (typeof args[0] === "string"
           ? { value: args[0], ...(args[1] && typeof args[1] === "object" ? args[1] : {}) }
           : (args.length ? { args } : {}));
+    if (${Boolean(plan?.requiresUserActivation)} && typeof params.userActivation !== "boolean") {
+      params.userActivation = Boolean(
+        window.__specCapturedUserActivation ||
+        navigator.userActivation?.isActive ||
+        (window.__specActivePreviewWin && !window.__specActivePreviewWin.closed && window.__specActivePreviewWin.navigator?.userActivation?.isActive)
+      );
+    }
     return window.__specRuntimeCall(${JSON.stringify(dynamicHostTransport)}, ${JSON.stringify(rpcMethod)}, params);
   };
 })();`;
@@ -1482,7 +1489,9 @@ export async function discoverApi({ request, router, llmOptions = {}, env = proc
       "Return ONLY valid compact JSON with keys: status ('matched'|'pure-js'|'unsupported'), path, matchedTransports (string[]), rationale, inferredWebIdl (string|null), returnShape (string|null), requiresUserActivation (boolean), missingCapability (string|null).",
       "",
       "Live Host Environment:",
-      formatHostEnvironmentForPrompt(probeHostEnvironment()),
+      formatHostEnvironmentForPrompt(probeHostEnvironment(), {
+        query: [request?.path, request?.callerContext].filter(Boolean).join("\n"),
+      }),
       "",
       "Available Host Transports:",
       transportCatalog,
@@ -1539,7 +1548,7 @@ export async function discoverApi({ request, router, llmOptions = {}, env = proc
     "Rules:",
     "1. Return ONLY raw JavaScript code inside (() => { ... })(). No markdown fences.",
     "2. Only invoke transports in plan.matchedTransports via window.__specRuntimeCall / window.__specRuntimeSubscribe.",
-    "3. For ALL user-activation-gated host transport calls — macos-haptics (perform, playPattern), os-audio-state (syncMicMute), os-app-intents (invokeAction), os-biometrics-attest (verifyAndSign), os-continuity-network (copyConcealedClipboard), os-security-devices (requestSafeOperation), and win-shell-npu (invokeAppAction, writeRecallExcludedClipboard) — forward userActivation: Boolean(window.__specCapturedUserActivation || navigator.userActivation?.isActive) unless the caller explicitly passed { userActivation: false }.",
+    "3. For ALL user-activation-gated host transport calls — both built-in transports (macos-haptics, os-audio-state, os-app-intents, os-biometrics-attest, os-continuity-network, os-security-devices, win-shell-npu) AND any synthesized host-* transport whose schema or plan.requiresUserActivation expects userActivation — forward userActivation: Boolean(window.__specCapturedUserActivation || navigator.userActivation?.isActive || (window.__specActivePreviewWin && !window.__specActivePreviewWin.closed && window.__specActivePreviewWin.navigator?.userActivation?.isActive)) unless the caller explicitly passed { userActivation: false }.",
     "4. If any arg is a callback function and the transport streams events, return { stop } and honor AbortSignal.",
     "5. Inspect request.callerContext carefully (which includes the page author <script> around the call site): match every property name, callback parameter shape, options property, AbortSignal, and return value expected by the caller.",
     "6. For ble-gatt readings, include rawBytes: Array.from(u8) alongside bpm, sensorContact, rrIntervals, and deviceName.",

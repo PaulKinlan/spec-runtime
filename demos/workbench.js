@@ -1534,13 +1534,14 @@ export function mountWorkbench(options = {}) {
 
   let activeCodeSubTab = "spec";
   let sourcePayload = null;
+  let sourceDirty = false;
   let loadingSource = false;
 
   const CODE_TABS = [
     { id: "spec", label: "Spec / HTML Tag" },
     { id: "author", label: "Author JS" },
     { id: "synthesized", label: "Synthesized JS" },
-    { id: "transport", label: "Transport Schema" },
+    { id: "transport", label: "Transport & Host Code" },
     { id: "html", label: "Full HTML" },
   ];
 
@@ -1550,6 +1551,16 @@ export function mountWorkbench(options = {}) {
     const scripts = [...document.querySelectorAll("script[data-spec-mount]")];
     for (const s of scripts) {
       sections.push(`// Injected shim for ${s.dataset.specMount} (hash: ${s.dataset.specHash || "n/a"})\n${s.textContent.trim()}`);
+    }
+    if (window.__specMountedShims instanceof Map) {
+      for (const item of window.__specMountedShims.values()) {
+        if (!item?.code) continue;
+        sections.push(`// Dynamically mounted shim for ${item.mount || "capability"} via [${item.transport || "pure-js"}]\n${item.code.trim()}`);
+      }
+    }
+    const activeHost = window.__specActiveHostTransport;
+    if (activeHost?.code) {
+      sections.push(`// Host transport ${activeHost.name} (${activeHost.installed ? "LIVE" : "DRAFT"})\n${activeHost.code.trim()}`);
     }
     if (window.api && typeof window.api.__inspect === "function") {
       const dyn = window.api.__inspect().materialized || [];
@@ -1562,7 +1573,7 @@ export function mountWorkbench(options = {}) {
     }
     return sections.length
       ? sections.join("\n\n// ----------------------------------------\n\n")
-      : "// No synthesized capability code active on this page yet. Open via the Interceptium CLI or invoke a Proxy capability first.";
+      : "// No synthesized capability code active on this page yet. Build a capability, run a preview, or invoke a Proxy capability first.";
   }
 
   function renderCodeTab() {
@@ -1613,9 +1624,32 @@ export function mountWorkbench(options = {}) {
     } else if (activeCodeSubTab === "synthesized") {
       text = collectSynthesizedText();
     } else if (activeCodeSubTab === "transport") {
-      text = (sourcePayload.transportSchemas || [])
-        .map((t) => `[${t.name} v${t.schemaVersion}] ${t.description}\n${t.schemaText}`)
-        .join("\n\n");
+      const blocks = [];
+      const rtList = Array.isArray(sourcePayload.runtimeTransports) ? [...sourcePayload.runtimeTransports] : [];
+      const activeHost = window.__specActiveHostTransport;
+      if (activeHost?.name && !rtList.some((rt) => rt.name === activeHost.name)) {
+        rtList.unshift({
+          name: activeHost.name,
+          description: activeHost.description || "",
+          installed: Boolean(activeHost.installed),
+          approved: Boolean(activeHost.approved),
+          requestedCli: Array.isArray(activeHost.requestedCli) ? activeHost.requestedCli : [],
+          schemaText: activeHost.schemaText || "",
+          code: activeHost.code || "",
+        });
+      }
+      for (const rt of rtList) {
+        const statusTag = rt.installed ? "[LIVE]" : "[DRAFT]";
+        const cliLine = rt.requestedCli?.length ? `requestedCli: [${rt.requestedCli.join(", ")}]\n` : "";
+        const schemaBlock = rt.schemaText ? `${rt.schemaText}\n` : "";
+        const codeBlock = rt.code ? `\n// Generated Host Transport Code (${rt.name})\n${rt.code}` : "";
+        blocks.push(`=== ${statusTag} ${rt.name} ===\n${rt.description || ""}\n${cliLine}${schemaBlock}${codeBlock}`);
+      }
+      for (const t of sourcePayload.transportSchemas || []) {
+        if (rtList.some((rt) => rt.name === t.name)) continue;
+        blocks.push(`[${t.name} v${t.schemaVersion}] ${t.description}\n${t.schemaText}`);
+      }
+      text = blocks.length ? blocks.join("\n\n") : "// No transports registered.";
     } else {
       text = sourcePayload.rawHtml || "";
     }
@@ -1645,22 +1679,26 @@ export function mountWorkbench(options = {}) {
     } catch {}
   });
 
-  async function ensureSourceLoaded() {
-    if (sourcePayload || loadingSource) {
+  async function ensureSourceLoaded({ force = false } = {}) {
+    if (sourcePayload && !force && !sourceDirty) {
       renderCodeTab();
       return;
     }
+    if (loadingSource) {
+      return;
+    }
     loadingSource = true;
-    codePre.textContent = "Loading experiment source...";
+    if (!sourcePayload) codePre.textContent = "Loading experiment source...";
     const target = isLoadingPage && options.loadingTarget ? normalizePath(options.loadingTarget) : normalizePath(location.pathname);
     const pageParam = target === "/" ? "/index.html" : target;
     try {
-      const r = await fetch(`/api/demo-source?page=${encodeURIComponent(pageParam)}`);
+      const r = await fetch(`/api/demo-source?page=${encodeURIComponent(pageParam)}`, { cache: "no-store" });
       if (!r.ok) {
         codePre.textContent = `Could not load demo source (HTTP ${r.status}).`;
         return;
       }
       sourcePayload = await r.json();
+      sourceDirty = false;
       renderCodeTab();
     } catch {
       codePre.textContent = "Start the local demo server to inspect raw HTML, spec files, and host transport schemas.";
@@ -1735,16 +1773,30 @@ export function mountWorkbench(options = {}) {
     provCountBadge.textContent = String(entries.length);
     provCountBadge.className = entries.length > 0 ? "wb-insp-count" : "wb-insp-count is-zero";
 
+    const runtimeConnected = Boolean(
+      streamState?.connected ||
+      window.api?.__isDynamicApiProxy ||
+      typeof window.__specRuntimeCall === "function",
+    );
+
     if (!entries.length) {
       provPanel.replaceChildren(
         el(
           "div",
           { className: "wb-prov-card" },
-          el("strong", {}, "Synthesized Runtime Inactive"),
+          el(
+            "strong",
+            {},
+            runtimeConnected
+              ? "Runtime Connected — No Capability Mounted Yet"
+              : "Synthesized Runtime Inactive",
+          ),
           el(
             "p",
             { className: "muted" },
-            "This page either opened outside the Interceptium CDP proxy, or uses lazy/dynamic Proxy shells that synthesize only on first invocation.",
+            runtimeConnected
+              ? "Build a capability, run a preview, or invoke window.api.* to inspect synthesis provenance and generated code here."
+              : "This page either opened outside the Interceptium CDP proxy, or uses lazy/dynamic Proxy shells that synthesize only on first invocation.",
           ),
         ),
       );
@@ -1770,8 +1822,14 @@ export function mountWorkbench(options = {}) {
           el(
             "div",
             { className: "wb-prov-strip-main" },
-            el("span", { className: "badge" }, "Runtime: idle / lazy"),
-            el("span", { className: "muted" }, "Trigger a capability call or open via the Interceptium CDP proxy to inspect synthesis provenance."),
+            el("span", { className: runtimeConnected ? "badge ok" : "badge" }, runtimeConnected ? "Runtime: connected" : "Runtime: idle / lazy"),
+            el(
+              "span",
+              { className: "muted" },
+              runtimeConnected
+                ? "Build a capability, run a preview, or call window.api.* to record synthesis provenance."
+                : "Trigger a capability call or open via the Interceptium CDP proxy to inspect synthesis provenance.",
+            ),
           ),
           el("div", { className: "wb-prov-strip-actions" }, inspectCodeBtn, inspectProvBtn),
         ),
@@ -2935,6 +2993,12 @@ export function mountWorkbench(options = {}) {
             if (evt.verification) j.verification = evt.verification;
             if (evt.message) j.message = evt.message;
             else if (evt.error) j.message = evt.error;
+            if (j.kind === "host-transport" && evt.status === "complete") {
+              sourceDirty = true;
+              if (inspectorOpen && activeInspectorTab === "code") {
+                ensureSourceLoaded({ force: true });
+              }
+            }
           }
         } else if (evt.type === "transport:event") {
           const inner = evt.event || evt;
@@ -2991,11 +3055,21 @@ export function mountWorkbench(options = {}) {
 
   window.addEventListener("spec-materialized", () => {
     renderProvenance();
-    if (sourcePayload) renderCodeTab();
+    sourceDirty = true;
+    if (inspectorOpen && activeInspectorTab === "code") {
+      ensureSourceLoaded({ force: true });
+    } else if (sourcePayload) {
+      renderCodeTab();
+    }
   });
   window.addEventListener("api-discovered", () => {
     renderProvenance();
-    if (sourcePayload) renderCodeTab();
+    sourceDirty = true;
+    if (inspectorOpen && activeInspectorTab === "code") {
+      ensureSourceLoaded({ force: true });
+    } else if (sourcePayload) {
+      renderCodeTab();
+    }
   });
   window.addEventListener("api-called", () => {
     renderFlowRail();

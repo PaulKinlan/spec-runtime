@@ -1,4 +1,5 @@
 import { probeHostEnvironment } from "../host-environment.js";
+import { resolveHostGuidance } from "../host-guidance.js";
 import {
   HOST_TRANSPORT_TEMPLATES,
   auditHostTransportSource,
@@ -31,10 +32,12 @@ export async function handleHostTransportRoutes(req, res, reqUrl, ctx) {
     );
     const installed = manifests.filter((m) => installedNames.has(m.name)).map((m) => ({ ...m, installed: true }));
     const drafts = manifests.filter((m) => !installedNames.has(m.name)).map((m) => ({ ...m, installed: false }));
+    const hostEnvironment = probeHostEnvironment();
     sendJson(res, 200, {
       ok: true,
       allowHostSynthesis: Boolean(allowHostSynthesis),
-      hostEnvironment: probeHostEnvironment(),
+      hostEnvironment,
+      hostGuidance: resolveHostGuidance(hostEnvironment),
       templates: Object.values(HOST_TRANSPORT_TEMPLATES),
       installed,
       drafts,

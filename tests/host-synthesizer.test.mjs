@@ -5,7 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { formatHostEnvironmentForPrompt, probeHostEnvironment } from "../src/host-environment.js";
+import { formatHostEnvironmentForPrompt, gatherHostContextForPrompt, probeHostEnvironment } from "../src/host-environment.js";
+import { formatHostGuidanceForPrompt, resolveHostGuidance } from "../src/host-guidance.js";
 import {
   ALLOWED_DNS_RECORD_TYPES,
   ALLOWED_PROCSYS_PREFIXES,
@@ -867,5 +868,296 @@ describe("Wave 7A: host-synthesizer", () => {
     const badVer = await verifyHostTransport(badManifest);
     assert.equal(badVer.ok, false);
     assert.match(badVer.error, /CliNotAllowed/);
+  });
+
+  it("discovers AGENTS.md, skills, distro plugins, full prompt-matched CLI headers, and non-secret XDG JSON keys generically", () => {
+    const root = makeTempDir();
+    const homeDir = path.join(root, "home");
+    const xdgStateDir = path.join(homeDir, ".local", "state");
+    const shareDir = path.join(root, "share");
+    const etcDir = path.join(root, "etc");
+    const binDir = path.join(shareDir, "mydistro", "bin");
+    const osReleasePath = path.join(etcDir, "os-release");
+
+    fs.mkdirSync(path.join(homeDir, ".agents", "skills"), { recursive: true });
+    fs.mkdirSync(path.join(shareDir, "mydistro", "default", "agents", "skills", "mydistro"), { recursive: true });
+    fs.mkdirSync(path.join(shareDir, "mydistro", "shell", "plugins", "providers"), { recursive: true });
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.mkdirSync(path.join(xdgStateDir, "mydistro", "providers"), { recursive: true });
+    fs.mkdirSync(path.join(xdgStateDir, "mydistro", "accounts"), { recursive: true });
+    fs.mkdirSync(etcDir, { recursive: true });
+
+    fs.writeFileSync(
+      osReleasePath,
+      'NAME="MyDistro"\nPRETTY_NAME="MyDistro"\nID=mydistro\nID_LIKE=arch\nVERSION_ID="2.0"\n',
+      "utf8",
+    );
+
+    // AGENTS.md with both real guidance and fake secrets/email that must be redacted
+    fs.writeFileSync(
+      path.join(homeDir, ".agents", "AGENTS.md"),
+      "Always inspect provider status via read-only commands. Contact owner@example.com with token sk-1234567890abcdef1234.\n",
+      "utf8",
+    );
+
+    // Skill + sibling guide
+    fs.writeFileSync(
+      path.join(shareDir, "mydistro", "default", "agents", "skills", "mydistro", "SKILL.md"),
+      [
+        "---",
+        "name: mydistro",
+        "description: >",
+        "  Manage MyDistro desktop settings, widgets, and provider CLIs.",
+        "---",
+        "# MyDistro Skill",
+        "Use `mydistro-z-provider-list` to query providers cleanly.",
+      ].join("\n"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(shareDir, "mydistro", "default", "agents", "skills", "mydistro", "shell.md"),
+      "# Menu Bar Providers\nThe bar panel watches `~/.local/state/mydistro/providers/`.\n",
+      "utf8",
+    );
+
+    // Distro plugin manifest + README referencing a CLI past index 24 and XDG state subpath
+    fs.writeFileSync(
+      path.join(shareDir, "mydistro", "shell", "plugins", "providers", "manifest.json"),
+      JSON.stringify({
+        id: "mydistro.providers",
+        name: "Providers",
+        description: "Menu bar panel listing subscription AI providers and usage meters.",
+        barWidget: {
+          category: "AI",
+          aliases: ["harnesses", "providers"],
+          defaults: { providers: { alpha: { enabled: true }, beta: { enabled: true } } },
+        },
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(shareDir, "mydistro", "shell", "plugins", "providers", "README.md"),
+      "# Providers\nDisplays records written by `mydistro-z-provider-list` to `~/.local/state/mydistro/providers/`.\n",
+      "utf8",
+    );
+
+    // Create 30 filler CLIs before mydistro-z-provider-list so it sits beyond index 24!
+    for (let i = 0; i < 28; i += 1) {
+      const p = path.join(binDir, `mydistro-a-filler-${String(i).padStart(2, "0")}`);
+      fs.writeFileSync(p, "#!/bin/bash\n# mydistro:summary=Filler tool\n", { mode: 0o755 });
+    }
+    // Main distro CLI
+    fs.writeFileSync(
+      path.join(binDir, "mydistro"),
+      "#!/bin/bash\n# mydistro:summary=Main MyDistro dispatcher\n",
+      { mode: 0o755 },
+    );
+    // Structured shell script CLI past index 24
+    fs.writeFileSync(
+      path.join(binDir, "mydistro-z-provider-list"),
+      "#!/bin/bash\n# mydistro:summary=List configured menu bar providers\n# mydistro:args=[--json]\n# mydistro:examples=mydistro-z-provider-list --json\n",
+      { mode: 0o755 },
+    );
+    // Python docstring CLI
+    fs.writeFileSync(
+      path.join(binDir, "mydistro-z-query"),
+      '#!/usr/bin/python3\n"""Query provider status from local state registry.\n"""\nprint("ok")\n',
+      { mode: 0o755 },
+    );
+    // Binary with ELF/NUL bytes (must be skipped safely without executing)
+    fs.writeFileSync(
+      path.join(binDir, "mydistro-z-provider-bin"),
+      Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00, 0x01, 0x02, 0x03]),
+      { mode: 0o755 },
+    );
+
+    // Non-secret XDG state JSON (keys extracted, values NEVER leaked!) + secret dir (blocked!)
+    fs.writeFileSync(
+      path.join(xdgStateDir, "mydistro", "providers", "usage.json"),
+      JSON.stringify({ id: "acct-secret-val", plan: "ultra-private-val", limits: [], apiKey: "should-hide" }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(xdgStateDir, "mydistro", "accounts", "token.json"),
+      JSON.stringify({ token: "never-leak-this" }),
+      "utf8",
+    );
+
+    const info = probeHostEnvironment({
+      platform: "linux",
+      arch: "x64",
+      env: { HOME: homeDir, XDG_STATE_HOME: xdgStateDir, PATH: binDir },
+      osReleasePath,
+      systemShareDir: shareDir,
+      systemEtcDir: etcDir,
+      distroBinDirs: [binDir],
+      execPathDirs: [binDir],
+    });
+
+    assert.ok(info.distroCliTotal >= 31);
+    assert.ok(info.distroCli.includes("mydistro"));
+    assert.equal(info.agentDocs.length, 1);
+    assert.equal(info.agentSkills.length, 1);
+    assert.equal(info.agentSkills[0].name, "mydistro");
+    assert.deepEqual(info.agentSkills[0].guides, ["shell.md"]);
+    assert.equal(info.distroPlugins.length, 1);
+    assert.equal(info.distroPlugins[0].name, "Providers");
+
+    const query = "list menu bar AI subscription providers and query status";
+    const gathered = gatherHostContextForPrompt(query, info);
+
+    assert.equal(gathered.agentDocs.length, 1);
+    assert.match(gathered.agentDocs[0].excerpt, /\[REDACTED_EMAIL\]/);
+    assert.match(gathered.agentDocs[0].excerpt, /\[REDACTED_TOKEN\]/);
+    assert.equal(gathered.agentDocs[0].excerpt.includes("sk-1234567890"), false);
+    assert.equal(gathered.agentDocs[0].excerpt.includes("owner@example.com"), false);
+
+    assert.equal(gathered.matchedSkills[0]?.name, "mydistro");
+    assert.ok(gathered.matchedSkills[0]?.guides.some((g) => g.name === "shell.md"));
+    assert.equal(gathered.matchedPlugins[0]?.name, "Providers");
+
+    // Cross-referenced CLI beyond index 24 MUST be found & header inspected
+    const listedCli = gathered.matchedClis.find((c) => c.name === "mydistro-z-provider-list");
+    assert.ok(listedCli, `Expected mydistro-z-provider-list in ${gathered.matchedClis.map((c) => c.name).join(", ")}`);
+    assert.match(listedCli.header, /args:\s*\[--json\]/);
+
+    const pyCli = gathered.matchedClis.find((c) => c.name === "mydistro-z-query");
+    assert.ok(pyCli, "Expected Python docstring header extraction");
+    assert.match(pyCli.header, /Query provider status/);
+
+    // ELF binary must NOT appear in matchedClis
+    assert.equal(gathered.matchedClis.some((c) => c.name === "mydistro-z-provider-bin"), false);
+
+    // XDG state JSON schema includes non-secret keys only, ZERO values, and blocks accounts/
+    const provSchema = gathered.matchedStateSchemas.find((s) => s.relDir === "mydistro/providers");
+    assert.ok(provSchema, "Expected mydistro/providers state schema");
+    const usageSchema = provSchema.jsonSchemas.find((j) => j.file === "usage.json");
+    assert.ok(usageSchema);
+    assert.deepEqual(usageSchema.keys.sort(), ["id", "limits", "plan"]);
+    assert.equal(gathered.matchedStateSchemas.some((s) => /accounts/.test(s.relDir)), false);
+
+    const promptText = formatHostEnvironmentForPrompt(info, { query });
+    assert.ok(promptText.length <= 8400);
+    assert.match(promptText, /Platform & Architecture Guidance:/);
+    assert.match(promptText, /Host Agent Instructions \(AGENTS\.md/);
+    assert.match(promptText, /Relevant Host Skills:/);
+    assert.match(promptText, /Relevant System Plugins\/Docs:/);
+    assert.match(promptText, /Matched CLI Usage/);
+    assert.match(promptText, /mydistro-z-provider-list.*--json/);
+    assert.match(promptText, /Matching XDG State Files & Top-Level JSON Keys/);
+    assert.equal(promptText.includes("acct-secret-val"), false);
+    assert.equal(promptText.includes("ultra-private-val"), false);
+    assert.equal(promptText.includes("never-leak-this"), false);
+    assert.equal(promptText.includes("apiKey"), false);
+  });
+
+  it("resolveHostGuidance & formatHostGuidanceForPrompt cover wide range of OSes, architectures, distros, desktops, and environments", () => {
+    const cases = [
+      {
+        label: "Linux x64 Omarchy + Hyprland + PipeWire + systemd",
+        env: {
+          platform: "linux",
+          arch: "x64",
+          distro: { id: "omarchy", idLike: "arch", prettyName: "Omarchy" },
+          desktop: { compositor: "Hyprland", sessionType: "wayland" },
+          runtimeTraits: { isWsl: false, isContainer: false, isImmutableRoot: false, initSystem: "systemd" },
+          subsystems: ["omarchy", "hyprland", "pipewire", "systemd-logind"],
+        },
+        expectIds: ["os:linux", "arch:x64", "distro:arch", "distro:omarchy", "desktop:hyprland", "subsystem:pipewire", "subsystem:systemd"],
+        expectText: /omarchy-shell|hyprctl -j/,
+      },
+      {
+        label: "macOS ARM64 Apple Silicon",
+        env: {
+          platform: "darwin",
+          arch: "arm64",
+          distro: null,
+          desktop: { compositor: "aqua", sessionType: "darwin" },
+          runtimeTraits: { isWsl: false, isContainer: false, isImmutableRoot: false, initSystem: "launchd" },
+          subsystems: ["iokit", "power-management"],
+        },
+        expectIds: ["os:darwin", "arch:arm64", "arch:arm64-darwin", "desktop:aqua"],
+        expectText: /\/opt\/homebrew\/bin|Apple Silicon/,
+      },
+      {
+        label: "Windows ARM64 Copilot+",
+        env: {
+          platform: "win32",
+          arch: "arm64",
+          distro: null,
+          desktop: { compositor: "dwm", sessionType: "win32" },
+          runtimeTraits: { isWsl: false, isContainer: false, isImmutableRoot: false, initSystem: "scm" },
+          subsystems: ["pnp"],
+        },
+        expectIds: ["os:win32", "arch:arm64", "arch:arm64-win32", "desktop:dwm"],
+        expectText: /win-shell-npu|DirectML/,
+      },
+      {
+        label: "Linux ARM64 Debian/Ubuntu on WSL",
+        env: {
+          platform: "linux",
+          arch: "arm64",
+          distro: { id: "ubuntu", idLike: "debian", prettyName: "Ubuntu" },
+          desktop: { compositor: "unknown", sessionType: "wayland" },
+          runtimeTraits: { isWsl: true, isContainer: false, isImmutableRoot: false, initSystem: "systemd" },
+          subsystems: [],
+        },
+        expectIds: ["os:linux", "arch:arm64", "arch:arm64-linux", "env:wsl", "distro:debian", "subsystem:systemd"],
+        expectText: /WSL|\/mnt\/c\//,
+      },
+      {
+        label: "Linux RISC-V Alpine inside Container",
+        env: {
+          platform: "linux",
+          arch: "riscv64",
+          distro: { id: "alpine", idLike: "", prettyName: "Alpine Linux" },
+          desktop: { compositor: "unknown", sessionType: "headless" },
+          runtimeTraits: { isWsl: false, isContainer: true, isImmutableRoot: false, initSystem: "openrc" },
+          subsystems: [],
+        },
+        expectIds: ["os:linux", "arch:riscv64", "env:container", "distro:alpine", "desktop:headless"],
+        expectText: /BusyBox|OpenRC|cgroup/,
+      },
+      {
+        label: "Linux x64 NixOS + Niri",
+        env: {
+          platform: "linux",
+          arch: "x64",
+          distro: { id: "nixos", idLike: "", prettyName: "NixOS" },
+          desktop: { compositor: "niri", sessionType: "wayland" },
+          runtimeTraits: { isWsl: false, isContainer: false, isImmutableRoot: true, initSystem: "systemd" },
+          subsystems: [],
+        },
+        expectIds: ["os:linux", "arch:x64", "env:immutable", "distro:nixos", "desktop:niri"],
+        expectText: /\/run\/current-system\/sw\/bin|config\.kdl/,
+      },
+      {
+        label: "Linux x64 Fedora + GNOME",
+        env: {
+          platform: "linux",
+          arch: "x64",
+          distro: { id: "fedora", idLike: "", prettyName: "Fedora" },
+          desktop: { compositor: "mutter", sessionType: "wayland" },
+          runtimeTraits: { isWsl: false, isContainer: false, isImmutableRoot: false, initSystem: "systemd" },
+          subsystems: ["pipewire", "networkmanager"],
+        },
+        expectIds: ["os:linux", "arch:x64", "distro:fedora", "desktop:gnome", "subsystem:pipewire", "subsystem:networkmanager"],
+        expectText: /SELinux|dconf|GSettings/,
+      },
+    ];
+
+    for (const c of cases) {
+      const g = resolveHostGuidance(c.env);
+      for (const expectedId of c.expectIds) {
+        assert.ok(g.matchedIds.includes(expectedId), `${c.label}: expected ${expectedId} in [${g.matchedIds.join(", ")}]`);
+      }
+      const txt = formatHostGuidanceForPrompt(c.env, { maxChars: 1800 });
+      assert.ok(txt.length > 40 && txt.length <= 1800, `${c.label}: formatted length ${txt.length}`);
+      assert.match(txt, c.expectText, `${c.label}: expected text match ${c.expectText}`);
+    }
+
+    const liveInfo = probeHostEnvironment();
+    assert.ok(liveInfo.runtimeTraits && typeof liveInfo.runtimeTraits.initSystem === "string");
+    assert.ok(Array.isArray(liveInfo.guidanceProfileIds) && liveInfo.guidanceProfileIds.length >= 2);
   });
 });

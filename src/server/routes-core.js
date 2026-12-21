@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getCachedArtifact, listCachedArtifacts } from "../cache.js";
+import { listRuntimeTransportManifests } from "../host-synthesizer.js";
 import {
   STARTER_IDL_TEMPLATES,
   deleteSavedIdlSpec,
@@ -22,6 +23,7 @@ export async function handleCoreRoutes(req, res, reqUrl, ctx) {
     demosDir,
     cacheDir,
     savedIdlDir,
+    runtimeTransportsDir,
     runtimeLog,
     runtimeConfig,
     router,
@@ -344,7 +346,19 @@ export async function handleCoreRoutes(req, res, reqUrl, ctx) {
       sendJson(res, 404, { ok: false, error: "Demo page not found" });
       return true;
     }
-    sendJson(res, 200, { ok: true, ...data });
+    let runtimeTransports = [];
+    try {
+      runtimeTransports = listRuntimeTransportManifests(runtimeTransportsDir).map((m) => ({
+        name: m.name,
+        description: m.description || "",
+        installed: Boolean(router.getTransport(m.name)),
+        approved: Boolean(m.approved),
+        requestedCli: Array.isArray(m.requestedCli) ? m.requestedCli : [],
+        schemaText: m.schemaText || "",
+        code: m.code || "",
+      }));
+    } catch {}
+    sendJson(res, 200, { ok: true, ...data, runtimeTransports });
     return true;
   }
 

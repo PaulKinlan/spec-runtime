@@ -954,8 +954,43 @@ function buildCanonicalSpecHtml(specContext) {
   ].join("\n");
 }
 
-function buildMethodParamHints(idlText, enums = []) {
+function buildMethodParamHints(idlText, enums = [], dictionaries = []) {
   const enumMap = new Map((enums || []).map((e) => [e.name, e.values || []]));
+  const dictMap = new Map((dictionaries || []).map((d) => [d.name, d.fields || []]));
+
+  function parseSeqItemType(rawType) {
+    const m = /^sequence\s*<\s*([^>]+?)\s*>$/i.exec(String(rawType || "").trim());
+    return m ? m[1].replace(/[?]+$/, "").trim() : null;
+  }
+
+  function resolveFieldSchema(rawField, depth = 0) {
+    const type = String(rawField?.type || "any").replace(/[?]+$/, "").trim();
+    const cleanDefault = String(rawField?.defaultValue ?? rawField?.defaultRaw ?? "").replace(/^["']|["']$/g, "");
+    const enumValues = enumMap.get(type) || null;
+    const seqItemType = parseSeqItemType(type);
+    const seqItemEnumValues = seqItemType ? (enumMap.get(seqItemType) || null) : null;
+    const rawDictFields = depth < 2 && dictMap.has(type) ? dictMap.get(type) : null;
+    const rawSeqDictFields = depth < 2 && seqItemType && dictMap.has(seqItemType) ? dictMap.get(seqItemType) : null;
+
+    const filterFields = (fields) =>
+      fields
+        .filter((f) => !/\bAbortSignal\b/i.test(String(f?.type || "")))
+        .map((f) => resolveFieldSchema(f, depth + 1));
+
+    return {
+      name: String(rawField?.name || "arg"),
+      type,
+      required: Boolean(rawField?.required),
+      optional: Boolean(rawField?.optional || !rawField?.required),
+      defaultRaw: cleanDefault,
+      enumValues,
+      seqItemType,
+      seqItemEnumValues,
+      dictFields: rawDictFields ? filterFields(rawDictFields) : null,
+      seqItemDictFields: rawSeqDictFields ? filterFields(rawSeqDictFields) : null,
+    };
+  }
+
   const hints = {};
   const re = /(?:static\s+)?(?:[A-Za-z0-9_<>\[\]?]+\s+)+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(([^)]*)\)\s*;/g;
   for (const m of String(idlText || "").matchAll(re)) {
@@ -972,14 +1007,19 @@ function buildMethodParamHints(idlText, enums = []) {
         const tokens = lhs.split(/\s+/);
         const paramName = tokens.pop() || "arg";
         const paramType = tokens.join(" ").replace(/[?]+$/, "");
-        const enumValues = enumMap.get(paramType) || null;
-        params.push({
-          name: paramName,
-          type: paramType,
-          optional: /\boptional\b/i.test(clean) || eqIdx >= 0,
-          defaultRaw: defaultRaw.replace(/^["']|["']$/g, ""),
-          enumValues,
-        });
+        const isOptional = /\boptional\b/i.test(clean) || eqIdx >= 0;
+        params.push(
+          resolveFieldSchema(
+            {
+              name: paramName,
+              type: paramType,
+              required: !isOptional,
+              optional: isOptional,
+              defaultValue: defaultRaw,
+            },
+            0,
+          ),
+        );
       }
     }
     hints[methodName] = params;
@@ -1106,7 +1146,7 @@ if (!sigApi || typeof sigApi.State !== "function" || typeof sigApi.Computed !== 
     };
   }
 
-  const paramHints = buildMethodParamHints(idl, contract.enums);
+  const paramHints = buildMethodParamHints(idl, contract.enums, contract.dictionaries);
   const methodsMeta = (contract.methods || []).filter((m) => !m.isStatic).map((m) => ({
     name: m.name,
     requiredArgs: m.requiredArgs || 0,
@@ -1143,7 +1183,7 @@ if (!sigApi || typeof sigApi.State !== "function" || typeof sigApi.Computed !== 
       </div>
     </div>
     ${hasSampleSection ? `<div class="row">
-      <button type="button" id="run-sample-btn">Run Sample</button>
+      <button type="button" class="secondary compact-btn" id="run-sample-btn">Run Sample</button>
     </div>` : ""}
   </header>
 
@@ -1158,47 +1198,54 @@ if (!sigApi || typeof sigApi.State !== "function" || typeof sigApi.Computed !== 
   </section>` : ""}
 
   ${hasMethods ? `<section class="section-block">
-    <h2>Methods</h2>
+    <h2>Actions</h2>
+    <div class="quick-actions" id="quick-actions" hidden></div>
     <div class="method-stack" id="method-controls"></div>
   </section>` : ""}
 
   <section class="section-block output-section">
-    <div class="header">
-      <h2>Live Output</h2>
+    <div class="output-head">
       <div class="row">
+        <h2>Live Output</h2>
+        <span class="badge mono" id="last-method-badge" hidden></span>
         <span class="badge" id="run-state-badge">Idle</span>
+      </div>
+      <div class="row">
+        <div class="seg-group" role="group" aria-label="Output view mode">
+          <button type="button" class="seg-btn active" id="btn-out-formatted" aria-pressed="true">Formatted</button>
+          <button type="button" class="seg-btn" id="btn-out-raw" aria-pressed="false">Raw JSON</button>
+        </div>
         <button type="button" class="secondary compact-btn" id="copy-output-btn">Copy</button>
       </div>
     </div>
-    <pre class="mono output-box" id="api-output">Ready — click a method above to invoke ${escapeHtmlText(mount)}.</pre>
+    <div id="api-output-formatted" class="formatted-output">
+      <p class="empty-hint">Ready — click an action above to invoke <code class="mono">${escapeHtmlText(mount)}</code>.</p>
+    </div>
+    <pre class="mono output-box" id="api-output" hidden>Ready — click an action above to invoke ${escapeHtmlText(mount)}.</pre>
     ${contract.inheritsEventTarget ? `<div class="event-wrap">
       <h2>Events</h2>
       <pre class="mono output-box event-box" id="api-events">Listening for change/reading/update events...</pre>
     </div>` : ""}
   </section>
+  <datalist id="discovered-ids"></datalist>
 </main>`,
       css: `${SHARED_APP_CSS_BASE}
+html, body { height: auto; overflow-x: hidden; }
+body { padding: 14px 16px 24px; }
+.app { max-width: 960px; gap: 14px; }
 .app-header {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 12px;
+  gap: 10px 12px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
 }
-.app-header-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 240px; }
+.app-header-main { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1 1 240px; }
 .meta-badges { margin-top: 2px; }
-.section-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.compact-btn {
-  min-height: 28px;
-  padding: 4px 10px;
-  font-size: 0.78rem;
-}
+.section-block { display: flex; flex-direction: column; gap: 8px; }
+.compact-btn { min-height: 28px; padding: 3px 10px; font-size: 0.78rem; }
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -1211,21 +1258,235 @@ if (!sigApi || typeof sigApi.State !== "function" || typeof sigApi.Computed !== 
   padding: 8px 10px;
 }
 .stat-label { font-size: 0.72rem; color: var(--muted); font-family: ui-monospace, SFMono-Regular, monospace; }
-.stat-val { font-size: 0.92rem; font-weight: 600; margin-top: 2px; word-break: break-word; font-variant-numeric: tabular-nums; }
-.method-stack { display: flex; flex-direction: column; gap: 8px; }
-.method-row {
+.stat-val { font-size: 0.9rem; font-weight: 600; margin-top: 2px; word-break: break-word; font-variant-numeric: tabular-nums; }
+.quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick-actions[hidden] { display: none; }
+.method-stack { display: flex; flex-direction: column; gap: 10px; }
+.method-card {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
 }
-.method-row .mono { min-width: 145px; font-weight: 600; font-size: 0.84rem; color: var(--text); }
-.method-row input, .method-row select { flex: 1 1 180px; }
-.output-section { flex: 1 1 auto; }
+.method-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.method-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.method-name { font-weight: 650; font-size: 0.9rem; color: var(--text); }
+.method-sig { font-size: 0.74rem; color: var(--muted); }
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px 10px;
+  align-items: end;
+}
+.field-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field-wrap.field-full { grid-column: 1 / -1; }
+.field-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.field-type { font-weight: 400; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.7rem; opacity: 0.8; }
+.field-req { color: var(--err); }
+.field-wrap input, .field-wrap select, .field-wrap textarea { width: 100%; min-width: 0; }
+.field-wrap textarea { resize: vertical; min-height: 54px; line-height: 1.45; }
+.field-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  font-size: 0.84rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.field-check input { width: auto; min-height: auto; }
+.seq-block { display: flex; flex-direction: column; gap: 6px; grid-column: 1 / -1; }
+.seq-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.seq-list { display: flex; flex-direction: column; gap: 6px; }
+.seq-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-alt);
+}
+.seq-item-fields {
+  flex: 1 1 200px;
+  display: grid;
+  grid-template-columns: minmax(105px, 140px) minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+.seq-item-fields textarea { min-height: 38px; resize: vertical; }
+.seq-item-fields .seq-wide { grid-column: 1 / -1; }
+.seq-remove {
+  min-height: 30px;
+  padding: 2px 8px;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+.adv-fields, .json-override {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.adv-fields > summary, .json-override > summary {
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
+  padding: 2px 0;
+}
+.adv-fields > .field-grid { margin-top: 8px; }
+.json-override > textarea {
+  width: 100%;
+  margin-top: 6px;
+  resize: vertical;
+  font-size: 0.78rem;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border-color: var(--code-border);
+}
+.output-section { display: flex; flex-direction: column; gap: 8px; }
+.output-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.seg-group {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+}
+.seg-btn {
+  min-height: 24px;
+  padding: 2px 9px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 4px;
+}
+.seg-btn:hover:not(:disabled) { background: var(--panel); color: var(--text); }
+.seg-btn.active { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.formatted-output { display: flex; flex-direction: column; gap: 10px; }
+.empty-hint {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.res-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+.res-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  min-width: 0;
+}
+.res-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.res-card-title { font-weight: 650; font-size: 0.9rem; color: var(--text); overflow-wrap: anywhere; }
+.res-card-id { font-size: 0.72rem; color: var(--muted); overflow-wrap: anywhere; }
+.res-kv {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 10px;
+  font-size: 0.78rem;
+}
+.res-k { color: var(--muted); }
+.res-v { color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.res-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.res-chip {
+  font-size: 0.7rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--muted);
+}
+.res-card-nested > summary { cursor: pointer; font-size: 0.74rem; color: var(--muted); }
+.res-card-nested > pre {
+  margin: 4px 0 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--panel-alt);
+  font-size: 0.72rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.res-card-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 4px; }
+.res-prose-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.res-prose {
+  margin: 0;
+  font-family: inherit;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.kv-grid {
+  display: grid;
+  grid-template-columns: minmax(110px, max-content) minmax(0, 1fr);
+  gap: 6px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 0.84rem;
+}
+.out-error {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border));
+  background: var(--err-soft);
+  color: var(--err);
+  font-size: 0.86rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .output-box {
   margin: 0;
   padding: 12px 14px;
@@ -1233,16 +1494,16 @@ if (!sigApi || typeof sigApi.State !== "function" || typeof sigApi.Computed !== 
   background: var(--code-bg);
   color: var(--code-fg);
   border: 1px solid var(--code-border);
-  overflow: auto;
-  min-height: 160px;
-  max-height: 420px;
-  font-size: 0.82rem;
+  overflow-x: auto;
+  overflow-y: visible;
+  font-size: 0.8rem;
   line-height: 1.5;
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
+.output-box[hidden], .formatted-output[hidden] { display: none; }
 .event-wrap { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
-.event-box { min-height: 92px; max-height: 200px; }`,
+.event-box { min-height: 72px; }`,
       js: `const MOUNT = ${JSON.stringify(mount)};
 const ATTR_NAMES = ${JSON.stringify(attrNames)};
 const METHODS = ${JSON.stringify(methodsMeta)};
@@ -1251,14 +1512,32 @@ const IS_CTOR = ${Boolean(contract.isConstructor)};
 
 const apiBadge = document.getElementById("idl-api-badge");
 const runBadge = document.getElementById("run-state-badge");
+const lastMethodBadge = document.getElementById("last-method-badge");
+const btnOutFormatted = document.getElementById("btn-out-formatted");
+const btnOutRaw = document.getElementById("btn-out-raw");
+const formattedEl = document.getElementById("api-output-formatted");
 const outputEl = document.getElementById("api-output");
 const attrGrid = document.getElementById("attr-grid");
 const refreshAttrsBtn = document.getElementById("refresh-attrs-btn");
+const quickActionsEl = document.getElementById("quick-actions");
 const methodControlsEl = document.getElementById("method-controls");
 const runSampleBtn = document.getElementById("run-sample-btn");
 const sampleStatusEl = document.getElementById("sample-status");
 const copyOutputBtn = document.getElementById("copy-output-btn");
 const eventsEl = document.getElementById("api-events");
+const discoveredIdsEl = document.getElementById("discovered-ids");
+
+let outputMode = "formatted";
+let lastRawText = "";
+let primaryIdInputs = [];
+let discoveredIds = new Set();
+
+function makeEl(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined && text !== null) n.textContent = String(text);
+  return n;
+}
 
 function resolveTarget() {
   const parts = String(MOUNT || "").split(".");
@@ -1280,6 +1559,220 @@ function safeFormat(val) {
   }
 }
 
+function setOutputMode(mode) {
+  outputMode = mode === "raw" ? "raw" : "formatted";
+  const isFmt = outputMode === "formatted";
+  if (btnOutFormatted) {
+    btnOutFormatted.classList.toggle("active", isFmt);
+    btnOutFormatted.setAttribute("aria-pressed", String(isFmt));
+  }
+  if (btnOutRaw) {
+    btnOutRaw.classList.toggle("active", !isFmt);
+    btnOutRaw.setAttribute("aria-pressed", String(!isFmt));
+  }
+  if (formattedEl) formattedEl.hidden = !isFmt;
+  if (outputEl) outputEl.hidden = isFmt;
+}
+
+if (btnOutFormatted) btnOutFormatted.addEventListener("click", () => setOutputMode("formatted"));
+if (btnOutRaw) btnOutRaw.addEventListener("click", () => setOutputMode("raw"));
+
+function recordDiscoveredIds(data) {
+  if (!Array.isArray(data) || !discoveredIdsEl) return;
+  let added = false;
+  for (const item of data) {
+    if (item && typeof item === "object" && typeof item.id === "string" && item.id.trim()) {
+      const id = item.id.trim();
+      if (!discoveredIds.has(id)) {
+        discoveredIds.add(id);
+        added = true;
+      }
+    }
+  }
+  if (!added) return;
+  const opts = [...discoveredIds].slice(0, 64).map((id) => {
+    const o = document.createElement("option");
+    o.value = id;
+    return o;
+  });
+  discoveredIdsEl.replaceChildren(...opts);
+}
+
+function fillPrimaryId(idVal) {
+  if (!idVal) return;
+  let first = null;
+  for (const entry of primaryIdInputs) {
+    entry.input.value = idVal;
+    entry.sync();
+    if (!first) first = entry.card;
+  }
+  if (first && typeof first.scrollIntoView === "function") {
+    first.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+function statusBadgeClass(val) {
+  const s = String(val || "").toLowerCase();
+  if (["ready", "available", "active", "ok", "true", "online", "connected", "stop"].includes(s)) return "badge ok";
+  if (["rate-limited", "warning", "warn", "busy", "auth-required", "pending"].includes(s)) return "badge warn";
+  if (["error", "failed", "unavailable", "offline", "false"].includes(s)) return "badge err";
+  return "badge";
+}
+
+function extractChatText(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  if (typeof obj.content === "string") return obj.content;
+  if (typeof obj.text === "string") return obj.text;
+  if (typeof obj.output === "string") return obj.output;
+  if (obj.message && typeof obj.message.content === "string") return obj.message.content;
+  if (Array.isArray(obj.choices) && obj.choices[0]?.message && typeof obj.choices[0].message.content === "string") {
+    return obj.choices[0].message.content;
+  }
+  return null;
+}
+
+function renderFormattedOutput(res, err, methodName) {
+  if (lastMethodBadge && methodName) {
+    lastMethodBadge.hidden = false;
+    lastMethodBadge.textContent = methodName + "()";
+  }
+  if (!formattedEl) return;
+  if (err) {
+    const msg = (err?.code || err?.name || "Error") + ": " + (err?.message || err);
+    formattedEl.replaceChildren(makeEl("div", "out-error", msg));
+    return;
+  }
+  if (res === undefined) {
+    formattedEl.replaceChildren(makeEl("p", "empty-hint", "Completed cleanly (undefined)."));
+    return;
+  }
+  if (res === null || typeof res !== "object") {
+    formattedEl.replaceChildren(makeEl("div", "res-prose-card", String(res)));
+    return;
+  }
+  if (Array.isArray(res)) {
+    recordDiscoveredIds(res);
+    if (res.length === 0) {
+      formattedEl.replaceChildren(makeEl("p", "empty-hint", "Returned an empty list []."));
+      return;
+    }
+    if (res.every((it) => it && typeof it === "object" && !Array.isArray(it))) {
+      const grid = makeEl("div", "res-grid");
+      for (const item of res) {
+        const card = makeEl("article", "res-card");
+        const head = makeEl("div", "res-card-head");
+        const titleWrap = makeEl("div");
+        const titleStr = item.name || item.label || item.title || item.id || "Item";
+        titleWrap.append(makeEl("div", "res-card-title", titleStr));
+        if (item.id && item.id !== titleStr) {
+          titleWrap.append(makeEl("div", "res-card-id mono", item.id));
+        }
+        head.append(titleWrap);
+        const statusVal = item.status !== undefined ? item.status : (typeof item.ready === "boolean" ? (item.ready ? "ready" : "unavailable") : (typeof item.available === "boolean" ? (item.available ? "available" : "unavailable") : null));
+        if (statusVal !== null) {
+          head.append(makeEl("span", statusBadgeClass(statusVal), String(statusVal)));
+        }
+        card.append(head);
+
+        const skipKeys = new Set(["id", "name", "label", "title", "status", "ready", "available"]);
+        const kv = makeEl("div", "res-kv");
+        let kvCount = 0;
+        const nestedEntries = [];
+        for (const [k, v] of Object.entries(item)) {
+          if (skipKeys.has(k) || v === undefined || v === null || v === "") continue;
+          if (Array.isArray(v) || typeof v === "object") {
+            nestedEntries.push([k, v]);
+          } else {
+            kv.append(makeEl("span", "res-k", k), makeEl("span", "res-v", String(v)));
+            kvCount += 1;
+          }
+        }
+        if (kvCount > 0) card.append(kv);
+
+        for (const [nk, nv] of nestedEntries) {
+          if (Array.isArray(nv) && nv.length > 0 && nv.every((x) => typeof x !== "object" || x === null)) {
+            const chipRow = makeEl("div", "res-chips");
+            for (const x of nv.slice(0, 8)) chipRow.append(makeEl("span", "res-chip", String(x)));
+            if (nv.length > 8) chipRow.append(makeEl("span", "res-chip", "+" + (nv.length - 8)));
+            card.append(chipRow);
+          } else if (Array.isArray(nv) && nv.length === 0) {
+            continue;
+          } else {
+            const det = makeEl("details", "res-card-nested");
+            det.append(makeEl("summary", "", nk + (Array.isArray(nv) ? " (" + nv.length + ")" : "")));
+            det.append(makeEl("pre", "mono", safeFormat(nv)));
+            card.append(det);
+          }
+        }
+
+        if (typeof item.id === "string" && item.id.trim() && primaryIdInputs.length > 0) {
+          const actions = makeEl("div", "res-card-actions");
+          const useBtn = makeEl("button", "secondary compact-btn", "Use");
+          useBtn.type = "button";
+          useBtn.addEventListener("click", () => fillPrimaryId(item.id.trim()));
+          actions.append(useBtn);
+          card.append(actions);
+        }
+        grid.append(card);
+      }
+      formattedEl.replaceChildren(grid);
+      return;
+    }
+    const chipRow = makeEl("div", "res-chips");
+    for (const x of res) chipRow.append(makeEl("span", "res-chip mono", safeFormat(x)));
+    formattedEl.replaceChildren(chipRow);
+    return;
+  }
+
+  const chatText = extractChatText(res);
+  if (chatText !== null) {
+    const card = makeEl("div", "res-prose-card");
+    const pills = makeEl("div", "row");
+    for (const k of ["providerId", "provider", "model", "finishReason", "accountId"]) {
+      if (res[k] !== undefined && res[k] !== null && res[k] !== "") {
+        pills.append(makeEl("span", k === "finishReason" ? statusBadgeClass(res[k]) : "badge mono", k + ": " + res[k]));
+      }
+    }
+    if (typeof res.latencyMs === "number") {
+      pills.append(makeEl("span", "badge", res.latencyMs + "ms"));
+    }
+    if (res.usage && typeof res.usage.totalTokens === "number") {
+      pills.append(makeEl("span", "badge", res.usage.totalTokens + " tok"));
+    }
+    if (pills.childNodes.length > 0) card.append(pills);
+    card.append(makeEl("div", "res-prose", chatText || "(empty response)"));
+    formattedEl.replaceChildren(card);
+    return;
+  }
+
+  const kv = makeEl("div", "kv-grid");
+  const entries = Object.entries(res);
+  if (entries.length === 0) {
+    formattedEl.replaceChildren(makeEl("p", "empty-hint", "Returned an empty object {}."));
+    return;
+  }
+  for (const [k, v] of entries) {
+    kv.append(makeEl("span", "res-k mono", k));
+    if (v && typeof v === "object") {
+      kv.append(makeEl("pre", "output-box mono", safeFormat(v)));
+    } else {
+      kv.append(makeEl("span", "res-v", String(v)));
+    }
+  }
+  formattedEl.replaceChildren(kv);
+}
+
+function showResult(res, err, methodName, args) {
+  if (err) {
+    lastRawText = (err?.code || err?.name || "Error") + ": " + (err?.message || err);
+  } else {
+    const header = methodName ? "// " + MOUNT + "." + methodName + "(" + (args || []).map((a) => JSON.stringify(a)).join(", ") + ")\\n" : "";
+    lastRawText = header + (res === undefined ? "(completed — undefined)" : safeFormat(res));
+  }
+  if (outputEl) outputEl.textContent = lastRawText;
+  renderFormattedOutput(res, err, methodName);
+}
+
 ${sampleFnLine}
 
 function refreshAttributes() {
@@ -1290,129 +1783,362 @@ function refreshAttributes() {
     return;
   }
   const cards = ATTR_NAMES.map((name) => {
-    const box = document.createElement("div");
-    box.className = "stat";
-    const lbl = document.createElement("div");
-    lbl.className = "stat-label";
-    lbl.textContent = name;
-    const valEl = document.createElement("div");
-    valEl.className = "stat-val";
+    const box = makeEl("div", "stat");
+    box.append(makeEl("div", "stat-label", name));
+    let valText = "";
     try {
       const v = target[name];
-      valEl.textContent = v === undefined ? "undefined" : v === null ? "null" : typeof v === "object" ? safeFormat(v) : String(v);
+      valText = v === undefined ? "undefined" : v === null ? "null" : typeof v === "object" ? safeFormat(v) : String(v);
     } catch (err) {
-      valEl.textContent = "Error: " + (err?.message || err);
+      valText = "Error: " + (err?.message || err);
     }
-    box.append(lbl, valEl);
+    box.append(makeEl("div", "stat-val", valText));
     return box;
   });
   attrGrid.replaceChildren(...cards);
 }
 
-function parseInputArgs(methodDef, controlNodes) {
-  const args = [];
-  for (const ctrl of controlNodes) {
-    if (ctrl.tagName === "SELECT") {
-      args.push(ctrl.value);
-      continue;
-    }
-    const raw = ctrl.value.trim();
-    if (!raw) continue;
-    try {
-      const parsed = JSON.parse(raw);
-      if (controlNodes.length === 1 && Array.isArray(parsed)) return parsed;
-      args.push(parsed);
-    } catch {
-      args.push(raw);
-    }
-  }
-  return args;
+function isIdField(name) {
+  return /^(providerid|accountid|provider|deviceid)$/i.test(String(name || ""));
 }
 
-function defaultPlaceholderForParam(p) {
-  const lowerName = String(p.name || "").toLowerCase();
-  if (lowerName === "prompt" || lowerName.includes("message") && !lowerName.includes("messages")) return "Say hello in one sentence";
-  if (lowerName === "messages") return '[{"role":"user","content":"Hello"}]';
-  if (lowerName === "providerid" || lowerName === "provider") return "agy";
-  if (lowerName === "model") return "";
-  if (lowerName.includes("host")) return "example.com";
-  if (lowerName.includes("text") || lowerName.includes("query")) return "Hello Spec Runtime";
-  if (p.type && /boolean/i.test(p.type)) return "true";
-  if (p.type && /short|long|double|float|number/i.test(p.type)) return p.defaultRaw || "100";
-  if (p.type && /object|record|options/i.test(p.type)) return "{}";
-  return p.defaultRaw || "";
+function isLongTextField(name, type) {
+  if (!/string/i.test(String(type || "DOMString"))) return false;
+  return /prompt|content|text|body|message/i.test(String(name || ""));
+}
+
+function isPrimaryDictField(f, idx) {
+  if (f.required) return true;
+  if (/^(providerid|accountid|provider|model|prompt|messages|text|query|hostname|message|pattern|value)$/i.test(f.name)) return true;
+  return idx < 4 && !f.optional;
+}
+
+function defaultTextForField(f) {
+  const lower = String(f.name || "").toLowerCase();
+  if (lower === "prompt" || (lower.includes("message") && !lower.includes("messages"))) return "Say hello in one sentence";
+  if (lower === "content") return "Hello!";
+  if (lower === "providerid" || lower === "provider") return "agy";
+  if (lower.includes("host")) return "example.com";
+  if (lower.includes("text") || lower.includes("query")) return "Hello Spec Runtime";
+  return f.defaultRaw || "";
+}
+
+function createPrimitiveControl(f, onChange, onRunShortcut, cardRef) {
+  if (Array.isArray(f.enumValues) && f.enumValues.length > 0) {
+    const sel = document.createElement("select");
+    for (const ev of f.enumValues) {
+      const opt = document.createElement("option");
+      opt.value = ev;
+      opt.textContent = ev;
+      if ((f.defaultRaw && f.defaultRaw === ev) || (!f.defaultRaw && ev === "user")) opt.selected = true;
+      sel.append(opt);
+    }
+    sel.addEventListener("change", onChange);
+    return { node: sel, getValue: () => sel.value, inputEl: sel };
+  }
+  if (/boolean/i.test(String(f.type || ""))) {
+    const lbl = makeEl("label", "field-check");
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = f.defaultRaw === "true";
+    chk.addEventListener("change", onChange);
+    lbl.append(chk, makeEl("span", "", f.name));
+    return { node: lbl, getValue: () => chk.checked, inputEl: chk, skipLabel: true };
+  }
+  if (/short|long|double|float|number/i.test(String(f.type || ""))) {
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.step = "any";
+    if (f.defaultRaw) inp.value = f.defaultRaw;
+    inp.placeholder = f.optional ? "optional" : "0";
+    inp.addEventListener("input", onChange);
+    inp.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); onRunShortcut(); } });
+    return {
+      node: inp,
+      getValue: () => {
+        const s = inp.value.trim();
+        if (!s) return undefined;
+        const n = Number(s);
+        return Number.isFinite(n) ? n : undefined;
+      },
+      inputEl: inp,
+    };
+  }
+  if (f.seqItemType && !f.seqItemDictFields) {
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.placeholder = "comma-separated " + f.seqItemType;
+    inp.addEventListener("input", onChange);
+    return {
+      node: inp,
+      getValue: () => {
+        const s = inp.value.trim();
+        if (!s) return undefined;
+        return s.split(",").map((x) => x.trim()).filter(Boolean);
+      },
+      inputEl: inp,
+    };
+  }
+  if (isLongTextField(f.name, f.type)) {
+    const ta = document.createElement("textarea");
+    ta.rows = 2;
+    ta.value = defaultTextForField(f);
+    ta.placeholder = f.name;
+    ta.addEventListener("input", onChange);
+    ta.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); onRunShortcut(); } });
+    return { node: ta, getValue: () => { const s = ta.value; return s === "" && f.optional ? undefined : s; }, inputEl: ta, fullWidth: true };
+  }
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.value = defaultTextForField(f);
+  inp.placeholder = f.optional ? f.name + " (optional)" : f.name;
+  if (isIdField(f.name)) {
+    inp.setAttribute("list", "discovered-ids");
+    if (cardRef) primaryIdInputs.push({ input: inp, sync: onChange, card: cardRef });
+  }
+  inp.addEventListener("input", onChange);
+  inp.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); onRunShortcut(); } });
+  return {
+    node: inp,
+    getValue: () => {
+      const s = inp.value.trim();
+      if (!s) return f.optional ? undefined : "";
+      if (/object|record|any/i.test(String(f.type || ""))) {
+        try { return JSON.parse(s); } catch { return s; }
+      }
+      return s;
+    },
+    inputEl: inp,
+  };
+}
+
+function createSequenceDictBuilder(f, onChange, onRunShortcut) {
+  const wrap = makeEl("div", "seq-block");
+  const head = makeEl("div", "seq-head");
+  const lbl = makeEl("span", "field-label", f.name);
+  lbl.append(makeEl("span", "field-type", "sequence<" + f.seqItemType + ">"));
+  const addBtn = makeEl("button", "secondary compact-btn", "+ Add");
+  addBtn.type = "button";
+  head.append(lbl, addBtn);
+  const listEl = makeEl("div", "seq-list");
+  const items = [];
+
+  function addRow() {
+    const row = makeEl("div", "seq-item");
+    const fieldsBox = makeEl("div", "seq-item-fields");
+    const getters = [];
+    for (const sf of f.seqItemDictFields || []) {
+      const ctrl = createPrimitiveControl(sf, onChange, onRunShortcut, null);
+      if (ctrl.fullWidth && (f.seqItemDictFields || []).length > 2) ctrl.node.classList.add("seq-wide");
+      fieldsBox.append(ctrl.node);
+      getters.push({ name: sf.name, getValue: ctrl.getValue });
+    }
+    const rmBtn = makeEl("button", "secondary seq-remove", "×");
+    rmBtn.type = "button";
+    rmBtn.setAttribute("aria-label", "Remove item");
+    const entry = { row, getters };
+    rmBtn.addEventListener("click", () => {
+      const idx = items.indexOf(entry);
+      if (idx >= 0) items.splice(idx, 1);
+      row.remove();
+      onChange();
+    });
+    items.push(entry);
+    row.append(fieldsBox, rmBtn);
+    listEl.append(row);
+    onChange();
+  }
+
+  addBtn.addEventListener("click", addRow);
+  wrap.append(head, listEl);
+  addRow();
+
+  return {
+    node: wrap,
+    getValue: () =>
+      items
+        .map((it) => {
+          const obj = {};
+          for (const g of it.getters) {
+            const v = g.getValue();
+            if (v !== undefined) obj[g.name] = v;
+          }
+          return obj;
+        })
+        .filter((o) => Object.keys(o).length > 0),
+  };
+}
+
+function buildMethodRunner(m, btn) {
+  return async (getArgsFn) => {
+    const target = resolveTarget();
+    if (!target || typeof target[m.name] !== "function") {
+      runBadge.textContent = "Not mounted";
+      runBadge.className = "badge err";
+      showResult(null, new Error(MOUNT + "." + m.name + " is not available yet."), m.name, []);
+      return;
+    }
+    const args = getArgsFn();
+    const t0 = performance.now();
+    btn.disabled = true;
+    runBadge.textContent = "Running...";
+    runBadge.className = "badge warn";
+    try {
+      const res = await target[m.name](...args);
+      const ms = Math.round(performance.now() - t0);
+      runBadge.textContent = "OK (" + ms + "ms)";
+      runBadge.className = "badge ok";
+      showResult(res, null, m.name, args);
+      refreshAttributes();
+    } catch (err) {
+      const ms = Math.round(performance.now() - t0);
+      runBadge.textContent = (err?.code || err?.name || "Error") + " (" + ms + "ms)";
+      runBadge.className = "badge err";
+      showResult(null, err, m.name, args);
+    } finally {
+      btn.disabled = false;
+    }
+  };
 }
 
 function renderMethods() {
   if (!methodControlsEl) return;
-  const rows = METHODS.map((m) => {
-    const row = document.createElement("div");
-    row.className = "method-row";
-    const label = document.createElement("span");
-    label.className = "mono";
-    label.textContent = m.name + "()";
-    row.append(label);
+  primaryIdInputs = [];
+  const quickBtns = [];
+  const cards = [];
 
-    const ctrls = [];
-    if (m.params && m.params.length > 0) {
-      for (const p of m.params) {
-        if (Array.isArray(p.enumValues) && p.enumValues.length > 0) {
-          const sel = document.createElement("select");
-          sel.setAttribute("aria-label", m.name + " " + p.name);
-          for (const ev of p.enumValues) {
-            const opt = document.createElement("option");
-            opt.value = ev;
-            opt.textContent = p.name + ": " + ev;
-            if (p.defaultRaw && p.defaultRaw === ev) opt.selected = true;
-            sel.append(opt);
-          }
-          row.append(sel);
-          ctrls.push(sel);
-        } else {
-          const inp = document.createElement("input");
-          inp.type = "text";
-          inp.placeholder = p.name + " (" + (p.type || "any") + ")";
-          inp.value = defaultPlaceholderForParam(p);
-          inp.setAttribute("aria-label", m.name + " " + p.name);
-          row.append(inp);
-          ctrls.push(inp);
+  for (const m of METHODS) {
+    if (!m.params || m.params.length === 0) {
+      const btn = makeEl("button", quickBtns.length === 0 ? "" : "secondary", m.name + "()");
+      btn.type = "button";
+      const run = buildMethodRunner(m, btn);
+      btn.addEventListener("click", () => run(() => []));
+      quickBtns.push(btn);
+      continue;
+    }
+
+    const card = makeEl("div", "method-card");
+    const head = makeEl("div", "method-head");
+    const titleBox = makeEl("div", "method-title");
+    titleBox.append(makeEl("span", "method-name mono", m.name + "()"));
+    const sigStr = m.params.map((p) => (p.optional ? p.name + "?" : p.name) + ": " + p.type).join(", ");
+    titleBox.append(makeEl("span", "method-sig mono", "(" + sigStr + ")"));
+    const btn = makeEl("button", "", "Call " + m.name + "()");
+    btn.type = "button";
+    head.append(titleBox, btn);
+    card.append(head);
+
+    let jsonDirty = false;
+    const jsonTa = document.createElement("textarea");
+    jsonTa.className = "mono json-input";
+    jsonTa.rows = 5;
+    jsonTa.setAttribute("aria-label", m.name + " JSON payload");
+    const paramReaders = [];
+
+    const readStructuredArgs = () =>
+      paramReaders.map((pr) => pr()).filter((v) => v !== undefined);
+
+    const syncJson = () => {
+      if (jsonDirty) return;
+      const args = readStructuredArgs();
+      jsonTa.value = JSON.stringify(args.length === 1 ? args[0] : args, null, 2);
+    };
+
+    const run = buildMethodRunner(m, btn);
+    const trigger = () =>
+      run(() => {
+        if (jsonDirty) {
+          const parsed = JSON.parse(jsonTa.value.trim() || "[]");
+          return m.params.length === 1 ? [parsed] : (Array.isArray(parsed) ? parsed : [parsed]);
         }
+        return readStructuredArgs();
+      });
+
+    for (const p of m.params) {
+      if (Array.isArray(p.dictFields) && p.dictFields.length > 0) {
+        const primaryGrid = makeEl("div", "field-grid");
+        const advGrid = makeEl("div", "field-grid");
+        let advCount = 0;
+        const fieldGetters = [];
+
+        p.dictFields.forEach((f, idx) => {
+          const isPrimary = isPrimaryDictField(f, idx);
+          const targetGrid = isPrimary ? primaryGrid : advGrid;
+          if (!isPrimary) advCount += 1;
+
+          if (f.seqItemDictFields && f.seqItemDictFields.length > 0) {
+            const seqCtrl = createSequenceDictBuilder(f, syncJson, trigger);
+            targetGrid.append(seqCtrl.node);
+            fieldGetters.push({ name: f.name, getValue: seqCtrl.getValue });
+            return;
+          }
+
+          const ctrl = createPrimitiveControl(f, syncJson, trigger, card);
+          if (ctrl.skipLabel) {
+            targetGrid.append(ctrl.node);
+          } else {
+            const wrap = makeEl("div", ctrl.fullWidth ? "field-wrap field-full" : "field-wrap");
+            const lbl = makeEl("label", "field-label", f.name);
+            if (f.required) lbl.append(makeEl("span", "field-req", "*"));
+            lbl.append(makeEl("span", "field-type", f.type));
+            wrap.append(lbl, ctrl.node);
+            targetGrid.append(wrap);
+          }
+          fieldGetters.push({ name: f.name, getValue: ctrl.getValue });
+        });
+
+        card.append(primaryGrid);
+        if (advCount > 0) {
+          const det = makeEl("details", "adv-fields");
+          det.append(makeEl("summary", "", "Optional fields (" + advCount + ")"), advGrid);
+          card.append(det);
+        }
+
+        paramReaders.push(() => {
+          const obj = {};
+          for (const fg of fieldGetters) {
+            const v = fg.getValue();
+            if (v !== undefined) obj[fg.name] = v;
+          }
+          return obj;
+        });
+      } else if (p.seqItemDictFields && p.seqItemDictFields.length > 0) {
+        const seqCtrl = createSequenceDictBuilder(p, syncJson, trigger);
+        card.append(seqCtrl.node);
+        paramReaders.push(seqCtrl.getValue);
+      } else {
+        const grid = makeEl("div", "field-grid");
+        const ctrl = createPrimitiveControl(p, syncJson, trigger, card);
+        if (ctrl.skipLabel) {
+          grid.append(ctrl.node);
+        } else {
+          const wrap = makeEl("div", ctrl.fullWidth ? "field-wrap field-full" : "field-wrap");
+          const lbl = makeEl("label", "field-label", p.name);
+          if (!p.optional) lbl.append(makeEl("span", "field-req", "*"));
+          lbl.append(makeEl("span", "field-type", p.type));
+          wrap.append(lbl, ctrl.node);
+          grid.append(wrap);
+        }
+        card.append(grid);
+        paramReaders.push(ctrl.getValue);
       }
     }
 
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = "Call " + m.name + "()";
-    btn.addEventListener("click", async () => {
-      const target = resolveTarget();
-      if (!target || typeof target[m.name] !== "function") {
-        runBadge.textContent = "Not mounted";
-        runBadge.className = "badge err";
-        outputEl.textContent = MOUNT + "." + m.name + " is not available yet.";
-        return;
-      }
-      const args = parseInputArgs(m, ctrls);
-      const t0 = performance.now();
-      runBadge.textContent = "Running...";
-      runBadge.className = "badge warn";
-      try {
-        const res = await target[m.name](...args);
-        const ms = Math.round(performance.now() - t0);
-        runBadge.textContent = "OK (" + ms + "ms)";
-        runBadge.className = "badge ok";
-        outputEl.textContent = "// " + MOUNT + "." + m.name + "(" + args.map((a) => JSON.stringify(a)).join(", ") + ")\\n" + (res === undefined ? "(completed — undefined)" : safeFormat(res));
-        refreshAttributes();
-      } catch (err) {
-        const ms = Math.round(performance.now() - t0);
-        runBadge.textContent = (err?.code || err?.name || "Error") + " (" + ms + "ms)";
-        runBadge.className = "badge err";
-        outputEl.textContent = (err?.code || err?.name || "Error") + ": " + (err?.message || err);
-      }
-    });
-    row.append(btn);
-    return row;
-  });
-  methodControlsEl.replaceChildren(...rows);
+    const jsonDet = makeEl("details", "json-override");
+    jsonDet.append(makeEl("summary", "", "JSON Payload"), jsonTa);
+    jsonTa.addEventListener("input", () => { jsonDirty = true; });
+    card.append(jsonDet);
+
+    btn.addEventListener("click", trigger);
+    syncJson();
+    cards.push(card);
+  }
+
+  if (quickActionsEl) {
+    quickActionsEl.hidden = quickBtns.length === 0;
+    quickActionsEl.replaceChildren(...quickBtns);
+  }
+  methodControlsEl.replaceChildren(...cards);
 }
 
 async function triggerSampleRun() {
@@ -1432,10 +2158,8 @@ async function triggerSampleRun() {
     const ms = Math.round(performance.now() - t0);
     runBadge.textContent = "OK (" + ms + "ms)";
     runBadge.className = "badge ok";
-    const lines = [];
-    if (logLines.length) lines.push(...logLines);
-    if (out !== undefined) lines.push(safeFormat(out));
-    outputEl.textContent = lines.length ? lines.join("\\n") : "(completed — undefined)";
+    const displayRes = out !== undefined ? out : (logLines.length ? logLines.join("\\n") : undefined);
+    showResult(displayRes, null, "sample", []);
     if (sampleStatusEl) {
       sampleStatusEl.hidden = false;
       sampleStatusEl.textContent = "Sample executed cleanly in " + ms + "ms.";
@@ -1445,7 +2169,7 @@ async function triggerSampleRun() {
     const ms = Math.round(performance.now() - t0);
     runBadge.textContent = (err?.code || err?.name || "Error") + " (" + ms + "ms)";
     runBadge.className = "badge err";
-    outputEl.textContent = (err?.code || err?.name || "Error") + ": " + (err?.message || err);
+    showResult(null, err, "sample", []);
     if (sampleStatusEl) {
       sampleStatusEl.hidden = false;
       sampleStatusEl.textContent = "Note: " + (err?.message || err);
@@ -1465,7 +2189,7 @@ function initDemo() {
           const ts = new Date().toISOString().slice(11, 23);
           const detail = ev?.detail !== undefined ? " " + safeFormat(ev.detail) : "";
           eventLines.unshift("[" + ts + "] " + evtType + detail);
-          if (eventLines.length > 20) eventLines.length = 20;
+          if (eventLines.length > 8) eventLines.length = 8;
           eventsEl.textContent = eventLines.join("\\n");
           refreshAttributes();
         });
@@ -1480,10 +2204,10 @@ function initDemo() {
   renderMethods();
   if (refreshAttrsBtn) refreshAttrsBtn.addEventListener("click", refreshAttributes);
   if (runSampleBtn) runSampleBtn.addEventListener("click", triggerSampleRun);
-  if (copyOutputBtn && outputEl) {
+  if (copyOutputBtn) {
     copyOutputBtn.addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(outputEl.textContent || "");
+        await navigator.clipboard.writeText(lastRawText || outputEl?.textContent || "");
         const prev = copyOutputBtn.textContent;
         copyOutputBtn.textContent = "Copied";
         setTimeout(() => { copyOutputBtn.textContent = prev; }, 1200);
@@ -1502,7 +2226,7 @@ function initDemo() {
             const res = await target[safeInit.name]();
             runBadge.textContent = "Ready";
             runBadge.className = "badge ok";
-            outputEl.textContent = "// Initial " + MOUNT + "." + safeInit.name + "()\\n" + safeFormat(res);
+            showResult(res, null, safeInit.name, []);
             refreshAttributes();
           } catch {}
         });

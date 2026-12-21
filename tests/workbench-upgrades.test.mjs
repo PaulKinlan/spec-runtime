@@ -9,8 +9,9 @@ import vm from "node:vm";
 
 import { buildIdePreviewSrcdoc } from "../demos/ide-runtime.js";
 import { createActivityBus } from "../src/activity-bus.js";
-import { planApiBindingMock } from "../src/api-discovery.js";
-import { synthesizeHostTransport } from "../src/host-synthesizer.js";
+import { planApiBindingMock, synthesizeDiscoveredApiMock } from "../src/api-discovery.js";
+import { attachCliReporter } from "../src/cli-reporter.js";
+import { saveRuntimeTransportManifest, synthesizeHostTransport } from "../src/host-synthesizer.js";
 import { buildCapabilitySuite } from "../src/suite-builder.js";
 import {
   fetchSpecForCdp,
@@ -1019,6 +1020,7 @@ test("streamlined host synthesis: npm start flag, auto-mount & shim wiring, safe
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
   assert.match(pkg.scripts.start, /--allow-host-synthesis/);
   assert.match(pkg.scripts["start:auto"], /--allow-host-synthesis/);
+  assert.match(pkg.scripts.clean, /\.cache/);
 
   // 2. buildCapabilitySuite with allowHostSynthesis: true auto-mounts & wires shim to host-*
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wb-automount-"));
@@ -1108,5 +1110,124 @@ test("streamlined host synthesis: npm start flag, auto-mount & shim wiring, safe
   const buildHtmlSrc = fs.readFileSync(path.join(DEMOS_DIR, "build.html"), "utf8");
   assert.match(buildHtmlSrc, /id="build-host-banner"/);
   assert.match(buildHtmlSrc, /window\.api\.__reset\(\)/);
-  assert.match(buildHtmlSrc, /includeHostTransport:\s*includeHostChk\.checked\s*\?\s*"auto"\s*:\s*false/);
+  assert.match(buildHtmlSrc, /includeHostTransport:\s*forceHost\s*\?\s*true\s*:\s*\(includeHostChk\.checked\s*\?\s*"auto"\s*:\s*false\)/);
+});
+
+test("host RPC logging, Code/Provenance inspector updates, and cross-frame userActivation propagation", async () => {
+  // 1. attachCliReporter logs [rpc ->] & [rpc ok] with timing & redacted secret params
+  const bus = createActivityBus();
+  let output = "";
+  const fakeStream = { isTTY: false, write: (chunk) => { output += String(chunk); } };
+  const reporter = attachCliReporter(bus, { stream: fakeStream, isTTY: false });
+  const router = new TransportRouter({
+    autoConsent: true,
+    allowedOrigins: ["http://127.0.0.1:4174"],
+    onActivity: (evt) => bus.recordTransportEvent(evt),
+  });
+  router.registerTransport({
+    name: "host-rpc-log-test",
+    schemaVersion: 1,
+    description: "Test transport",
+    schemaText: 'call("host-rpc-log-test", "ping", { label, apiToken })',
+    async call(method, params) {
+      return { ok: true, method, echo: params.label };
+    },
+  }, { runtimeSynthesized: true });
+  try {
+    await router.call("http://127.0.0.1:4174", "host-rpc-log-test", "ping", {
+      label: "hello",
+      apiToken: "super-secret-value",
+    });
+    assert.match(output, /\[rpc ->\] host-rpc-log-test\.ping\(/);
+    assert.match(output, /label:"hello"/);
+    assert.match(output, /apiToken:\[REDACTED\]/);
+    assert.equal(output.includes("super-secret-value"), false);
+    assert.match(output, /\[rpc ok\] host-rpc-log-test\.ping \(\d+ms\)/);
+  } finally {
+    reporter.stop();
+  }
+
+  // 2. GET /api/demo-source returns runtimeTransports including generated host-* code
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wb-demosource-"));
+  const rtDir = path.join(tmpDir, "rt");
+  saveRuntimeTransportManifest({
+    name: "host-demo-source-test",
+    description: "Runtime transport code check",
+    approved: true,
+    verified: true,
+    requestedCli: ["echo-test"],
+    schemaText: 'call("host-demo-source-test", "read", {})',
+    code: "(ctx) => ({ name: 'host-demo-source-test', async call() { return { ok: true }; } })",
+  }, rtDir);
+
+  const { server, origin } = await startDemoServer({
+    cacheDir: path.join(tmpDir, "cache"),
+    savedIdlDir: path.join(tmpDir, "idl"),
+    runtimeTransportsDir: rtDir,
+    diagnosticsLogPath: null,
+    router,
+    runtimeConfig: makeMockRuntimeConfig(),
+    allowHostSynthesis: true,
+  });
+  try {
+    const res = await fetch(`${origin}/api/demo-source?page=/build.html`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    const found = (data.runtimeTransports || []).find((t) => t.name === "host-demo-source-test");
+    assert.ok(found, "Expected runtimeTransports to include host-demo-source-test");
+    assert.match(found.code, /host-demo-source-test/);
+    assert.deepEqual(found.requestedCli, ["echo-test"]);
+  } finally {
+    router.closeAll();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 3. workbench.js renders runtime transport code, checks runtimeConnected, and reads __specMountedShims
+  const wbSrc = fs.readFileSync(path.join(DEMOS_DIR, "workbench.js"), "utf8");
+  assert.match(wbSrc, /Transport & Host Code/);
+  assert.match(wbSrc, /sourcePayload\.runtimeTransports/);
+  assert.match(wbSrc, /Runtime Connected — No Capability Mounted Yet/);
+  assert.match(wbSrc, /window\.__specMountedShims/);
+
+  // 4. ide-runtime.js & proxy-shells.js preserve prevCaptured and check __specActivePreviewWin
+  const ideSrc = fs.readFileSync(path.join(DEMOS_DIR, "ide-runtime.js"), "utf8");
+  const proxySrc = fs.readFileSync(path.join(ROOT_DIR, "src/proxy-shells.js"), "utf8");
+  for (const [label, src] of [["ide-runtime.js", ideSrc], ["proxy-shells.js", proxySrc]]) {
+    assert.match(src, /const prevCaptured = Boolean\(window\.__specCapturedUserActivation\);/, `${label} missing prevCaptured save`);
+    assert.match(src, /window\.__specCapturedUserActivation = prevCaptured;/, `${label} missing prevCaptured restore`);
+    assert.match(src, /__specActivePreviewWin\.navigator\?\.userActivation\?\.isActive/, `${label} missing preview window activation check`);
+  }
+  assert.match(ideSrc, /parentWin\.__specActivePreviewWin = window;/);
+
+  // 5. synthesizeDiscoveredApiMock forwards userActivation for gated dynamic host-* transports
+  const gatedCode = synthesizeDiscoveredApiMock(
+    { path: "custom.runAction" },
+    { status: "matched", matchedTransports: ["host-custom-action"], hostTransportMethod: "runAction", requiresUserActivation: true },
+  );
+  assert.match(gatedCode, /params\.userActivation = Boolean\(/);
+  assert.match(gatedCode, /__specActivePreviewWin/);
+
+  // 6. CLIENT_RPC_SHIM & callHostTransportHttp forward honest transient userActivation without overriding explicit booleans
+  const cdpSrc = fs.readFileSync(path.join(ROOT_DIR, "src/cdp-harness.js"), "utf8");
+  const pgSrc = fs.readFileSync(path.join(DEMOS_DIR, "api-playground.js"), "utf8");
+  const buildSrc = fs.readFileSync(path.join(DEMOS_DIR, "build.html"), "utf8");
+  for (const [label, src] of [["cdp-harness.js", cdpSrc], ["api-playground.js", pgSrc]]) {
+    assert.match(src, /typeof params\?\.userActivation !== "boolean"/, `${label} must respect explicit userActivation boolean`);
+    assert.match(src, /hasRealActivation &&/, `${label} must gate on honest browser activation`);
+    assert.match(src, /userActivation: true/, `${label} must forward userActivation: true when active`);
+  }
+  assert.match(pgSrc, /export async function callHostTransportHttp/);
+  assert.match(buildSrc, /callHostTransportHttp\(transport, method, params\)/);
+  assert.equal(/value: \(transport, method, params\) => callHostTransport\(/.test(buildSrc), false);
+
+  // 7. Reused host-* transport banner, 1-click fresh bridge rebuild, and strict reuse prompt rule
+  assert.match(buildSrc, /id="btn-banner-rebuild-host"/);
+  assert.match(buildSrc, /value:\s*"new-host"/);
+  assert.match(buildSrc, /forceNewHost/);
+  assert.match(buildSrc, /Reused Live/);
+  const studioSrc = fs.readFileSync(path.join(ROOT_DIR, "src/idl-studio.js"), "utf8");
+  assert.match(studioSrc, /do not reuse a stale host-\* transport that uses a different mechanism/);
 });

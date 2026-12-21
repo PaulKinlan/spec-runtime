@@ -809,14 +809,22 @@ const PAGE_TO_KEY = {
   "/primitive-lab.html": "primitive-lab",
 };
 
-export async function callHostTransport(transport, method, params = {}) {
-  if (typeof window.__specRuntimeCall === "function") {
-    return window.__specRuntimeCall(transport, method, params);
-  }
+export async function callHostTransportHttp(transport, method, params = {}) {
+  const hasRealActivation = Boolean(
+    (typeof navigator !== "undefined" && navigator.userActivation?.isActive) ||
+    window.__specCapturedUserActivation ||
+    (window.__specActivePreviewWin && !window.__specActivePreviewWin.closed && window.__specActivePreviewWin.navigator?.userActivation?.isActive)
+  );
+  const finalParams =
+    hasRealActivation &&
+    (params === null || params === undefined || (typeof params === "object" && !Array.isArray(params))) &&
+    typeof params?.userActivation !== "boolean"
+      ? { ...(params && typeof params === "object" ? params : {}), userActivation: true }
+      : params;
   const res = await fetch("/api/transport-call", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ transport, method, params }),
+    body: JSON.stringify({ transport, method, params: finalParams }),
   });
   const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
   if (!res.ok || !data.ok) {
@@ -826,6 +834,13 @@ export async function callHostTransport(transport, method, params = {}) {
     throw err;
   }
   return data.result;
+}
+
+export async function callHostTransport(transport, method, params = {}) {
+  if (typeof window.__specRuntimeCall === "function") {
+    return window.__specRuntimeCall(transport, method, params);
+  }
+  return callHostTransportHttp(transport, method, params);
 }
 
 function subscribeHostTransport(transport, method, params, onEvent) {

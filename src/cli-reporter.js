@@ -186,8 +186,17 @@ export function attachCliReporter(
         writeLine(`${paint("\x1b[32m", "[consent granted]")} ${evt.origin} -> ${evt.transport}`);
       } else if (evt.kind === "consent-denied") {
         writeLine(`${paint("\x1b[31m", "[consent denied]")} ${evt.origin} -> ${evt.transport}`);
+      } else if (evt.kind === "consent-revoked") {
+        writeLine(`${paint("\x1b[33m", "[consent revoked]")} ${evt.origin} -> ${evt.transport}`);
+      } else if (evt.kind === "rpc-start") {
+        writeLine(`${paint("\x1b[36m", "[rpc ->]")} ${evt.transport}.${evt.method}(${evt.paramSummary || ""})`);
+      } else if (evt.kind === "rpc-call") {
+        writeLine(`${paint("\x1b[32m", "[rpc ok]")} ${evt.transport}.${evt.method} (${evt.ms ?? 0}ms)`);
+      } else if (evt.kind === "subscribe") {
+        writeLine(`${paint("\x1b[36m", "[rpc sub]")} ${evt.transport}.${evt.method}(${evt.paramSummary || ""})`);
       } else if (evt.kind === "rpc-error") {
-        writeLine(`${paint("\x1b[31m", "[rpc error]")} ${evt.transport}.${evt.method}: ${evt.error}`);
+        const msNote = evt.ms !== undefined ? ` (${evt.ms}ms)` : "";
+        writeLine(`${paint("\x1b[31m", "[rpc error]")} ${evt.transport}.${evt.method}${msNote}: ${evt.error}`);
       }
     }
   });

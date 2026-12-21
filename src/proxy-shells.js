@@ -414,7 +414,12 @@ export function buildWindowApiProxyScript() {
         if (!dotPath) {
           return Promise.reject(new TypeError("Call a nested property on window.api.*, for example window.api.system.getThermalSummary()"));
         }
-        const hadUserActivation = Boolean(navigator.userActivation?.isActive || window.__specCapturedUserActivation);
+        const hasLiveUserActivation = () => Boolean(
+          navigator.userActivation?.isActive ||
+          window.__specCapturedUserActivation ||
+          (window.__specActivePreviewWin && !window.__specActivePreviewWin.closed && window.__specActivePreviewWin.navigator?.userActivation?.isActive)
+        );
+        const hadUserActivation = hasLiveUserActivation();
         const callerContext = callerContextHint || extractCallerSnippet(dotPath);
         if (callerContextHint) {
           Promise.resolve().then(() => { callerContextHint = ""; });
@@ -424,7 +429,8 @@ export function buildWindowApiProxyScript() {
           async function invokeMaterialized(entry) {
             entry.callCount += 1;
             const t0 = typeof performance !== "undefined" && performance?.now ? performance.now() : Date.now();
-            window.__specCapturedUserActivation = hadUserActivation;
+            const prevCaptured = Boolean(window.__specCapturedUserActivation);
+            window.__specCapturedUserActivation = Boolean(hadUserActivation || prevCaptured);
             try {
               const value = await entry.fn(...rawArgs);
               const durationMs = Math.max(0, Math.round((typeof performance !== "undefined" && performance?.now ? performance.now() : Date.now()) - t0));
@@ -434,7 +440,7 @@ export function buildWindowApiProxyScript() {
               }));
               return value;
             } finally {
-              window.__specCapturedUserActivation = false;
+              window.__specCapturedUserActivation = prevCaptured;
             }
           }
 

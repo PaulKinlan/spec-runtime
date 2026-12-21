@@ -718,10 +718,20 @@ function resolveRealCliBinary(binName, { env = process.env, fsImpl = fs } = {}) 
     .split(path.delimiter)
     .map((d) => d.trim())
     .filter(Boolean);
+  const distroId = (() => {
+    try {
+      const id = String(probeHostEnvironment()?.distro?.id || "").trim().toLowerCase();
+      return /^[a-z0-9_-]+$/.test(id) ? id : "";
+    } catch {
+      return "";
+    }
+  })();
   const dirs = [...new Set([
-    ...(home ? [path.join(home, ".local", "bin")] : []),
+    ...(home ? [path.join(home, ".local", "bin"), path.join(home, ".nix-profile", "bin")] : []),
     "/usr/local/bin",
     "/usr/bin",
+    "/run/current-system/sw/bin",
+    ...(distroId ? [path.join("/usr/share", distroId, "bin")] : []),
     ...pathDirs,
   ])];
   const cleanHits = [];
