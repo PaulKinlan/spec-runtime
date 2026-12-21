@@ -700,7 +700,7 @@ test("Preview srcdoc iframe shares parent window.api proxy across runs without r
   assert.match(sharedCss, /\.wb-ce-stage\s*>\s*pre\.wb-ce-highlight\s*\{[^}]*user-select:\s*none/s);
   assert.match(sharedCss, /\.wb-timer-badge\s*\{[^}]*flex-shrink:\s*0/s);
   assert.match(sharedCss, /\.prim-bp-grid\s*\{[^}]*min-height:\s*15\.25rem/s);
-  assert.match(sharedCss, /#hf-curated-chips\s*\{[^}]*min-height:\s*5\.5rem/s);
+  assert.match(sharedCss, /\.hf-model-grid\s*\{[^}]*height:\s*clamp\(/s);
   assert.match(sharedCss, /\.wb-speed-presets\s*\{/);
 
   const synthPresetsSrc = fs.readFileSync(path.join(ROOT_DIR, "src/templates/surface-presets.js"), "utf8");
@@ -805,7 +805,7 @@ test("Preview srcdoc iframe shares parent window.api proxy across runs without r
   assert.ok(sharedCss.includes(".compare-table-wrap"));
   assert.ok(sharedCss.includes(".compare-table"));
   assert.ok(sharedCss.includes("#hf-catalog-badge"));
-  assert.match(sharedCss, /\.hf-model-grid\s*\{[^}]*max-height:\s*22rem/s);
+  assert.match(sharedCss, /\.hf-model-grid\s*\{[^}]*overflow-y:\s*auto/s);
 
   const compareFormatsHtml = fs.readFileSync(path.join(DEMOS_DIR, "compare-formats.html"), "utf8");
   assert.ok(compareFormatsHtml.includes("compare-table-wrap"));

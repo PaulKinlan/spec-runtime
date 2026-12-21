@@ -19,7 +19,9 @@ import {
   designWebApiForHfModel,
   inspectHfModel,
   normalizeHfModelId,
+  runHfInference,
   searchHfCatalog,
+  searchHfHubModels,
 } from "../src/hf-api-studio.js";
 import { FORBIDDEN_DOM_SINK_RE } from "../src/ide-builder.js";
 import {
@@ -82,16 +84,132 @@ test("hf-api-studio normalizes HF repo IDs, filters catalog, and inspects both o
   assert.equal(mockedHubMeta.onnxReady, true);
   assert.equal(mockedHubMeta.task, "automatic-speech-recognition");
   assert.equal(mockedHubMeta.downloads, 12345);
+  assert.equal(mockedHubMeta.onnxFileCount, 1);
+  assert.equal(mockedHubMeta.hubUrl, "https://huggingface.co/acme/custom-whisper-tiny");
+
+  // searchHfHubModels: verifies filter/sort/author/pipeline_tag query params, hasMore, normalization, and fallback
+  const seenUrls = [];
+  const makeHubRows = (n) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `onnx-community/gemma-test-${i}`,
+      pipeline_tag: "text-generation",
+      library_name: "transformers.js",
+      downloads: 10000 - i * 100,
+      likes: 50 + i,
+      trendingScore: 10 - i,
+      lastModified: "2026-12-10T00:00:00.000Z",
+      tags: ["transformers.js", "onnx", "gemma", "license:apache-2.0", "region:us"],
+      gated: false,
+    }));
+
+  const tjsRes = await searchHfHubModels({
+    query: "gemma",
+    task: "text-generation",
+    source: "transformers-js",
+    sort: "trending",
+    direction: "asc",
+    author: "onnx-community",
+    limit: 2,
+    fetchImpl: async (url) => {
+      seenUrls.push(String(url));
+      return {
+        ok: true,
+        headers: {
+          get: (k) =>
+            k.toLowerCase() === "link"
+              ? '<https://huggingface.co/api/models?filter=transformers.js&cursor=abc123next>; rel="next"'
+              : null,
+        },
+        async json() { return makeHubRows(2); },
+      };
+    },
+  });
+  assert.equal(tjsRes.liveHub, true);
+  assert.equal(tjsRes.hasMore, true);
+  assert.equal(tjsRes.nextCursor, "abc123next");
+  assert.equal(tjsRes.direction, "asc");
+  assert.equal(tjsRes.results.length, 2);
+  assert.equal(tjsRes.results[0].license, "apache-2.0");
+  assert.equal(tjsRes.results[0].transformersJsReady, true);
+  assert.equal(tjsRes.results[0].onnxReady, true);
+  assert.equal(tjsRes.results[0].author, "onnx-community");
+  assert.match(seenUrls[0], /filter=transformers\.js/);
+  assert.match(seenUrls[0], /pipeline_tag=text-generation/);
+  assert.match(seenUrls[0], /author=onnx-community/);
+  assert.match(seenUrls[0], /sort=trendingScore/);
+  assert.match(seenUrls[0], /direction=1/);
+  assert.match(seenUrls[0], /limit=2/);
+
+  const page2Res = await searchHfHubModels({
+    source: "transformers-js",
+    cursor: "abc123next",
+    limit: 2,
+    fetchImpl: async (url) => {
+      seenUrls.push(String(url));
+      return { ok: true, headers: { get: () => null }, async json() { return makeHubRows(1); } };
+    },
+  });
+  assert.equal(page2Res.hasMore, false);
+  assert.equal(page2Res.nextCursor, null);
+  assert.match(seenUrls[1], /cursor=abc123next/);
+
+  const onnxRes = await searchHfHubModels({
+    source: "onnx",
+    sort: "likes",
+    limit: 2,
+    fetchImpl: async (url) => {
+      seenUrls.push(String(url));
+      return { ok: true, async json() { return makeHubRows(2); } };
+    },
+  });
+  assert.equal(onnxRes.hasMore, false);
+  assert.match(seenUrls[2], /filter=onnx/);
+  assert.match(seenUrls[2], /sort=likes/);
+
+  const hubRes = await searchHfHubModels({
+    source: "hub",
+    sort: "recent",
+    limit: 2,
+    fetchImpl: async (url) => {
+      seenUrls.push(String(url));
+      return { ok: true, async json() { return makeHubRows(1); } };
+    },
+  });
+  assert.equal(hubRes.liveHub, true);
+  assert.doesNotMatch(seenUrls[3], /filter=/);
+  assert.match(seenUrls[3], /sort=lastModified/);
+
+  const fallbackRes = await searchHfHubModels({
+    query: "whisper",
+    source: "transformers-js",
+    fetchImpl: async () => {
+      throw new Error("network down");
+    },
+  });
+  assert.equal(fallbackRes.liveHub, false);
+  assert.equal(fallbackRes.fallbackToLocal, true);
+  assert.match(fallbackRes.hubError, /network down/);
+  assert.ok(fallbackRes.results.some((m) => m.hfId === "onnx-community/whisper-base_timestamped"));
+
+  const offlineRes = await searchHfHubModels({
+    source: "transformers-js",
+    author: "onnx-community",
+    task: "automatic-speech-recognition",
+    offline: true,
+  });
+  assert.equal(offlineRes.liveHub, false);
+  assert.equal(offlineRes.results.length, 1);
+  assert.equal(offlineRes.results[0].hfId, "onnx-community/whisper-base_timestamped");
 });
 
-test("designWebApiForHfModel generates valid WebIDL + verified executable browser shims across tasks and modes", async () => {
+test("designWebApiForHfModel generates real WebIDL + verified executable browser shims across transformers-js, webgpu-kernel, and hf-inference modes", async () => {
   const router = new TransportRouter({ autoConsent: true });
   const tasksToVerify = [
-    ["onnx-community/Qwen2.5-0.5B-Instruct", "simulated", "prompt"],
-    ["Xenova/all-MiniLM-L6-v2", "simulated", "embed"],
+    ["onnx-community/Qwen2.5-0.5B-Instruct", "transformers-js", "prompt"],
+    ["Xenova/all-MiniLM-L6-v2", "webgpu-kernel", "embed"],
     ["onnx-community/whisper-base_timestamped", "transformers-js", "transcribe"],
-    ["Xenova/detr-resnet-50", "simulated", "detect"],
-    ["onnx-community/Kokoro-82M-v1.0-ONNX", "simulated", "synthesize"],
+    ["Xenova/detr-resnet-50", "hf-inference", "detect"],
+    ["onnx-community/Kokoro-82M-v1.0-ONNX", "transformers-js", "synthesize"],
   ];
 
   for (const [modelId, runtimeMode, expectedMethod] of tasksToVerify) {
@@ -99,7 +217,20 @@ test("designWebApiForHfModel generates valid WebIDL + verified executable browse
     const { design } = await designWebApiForHfModel({ modelMeta, runtimeMode });
 
     assert.equal(FORBIDDEN_DOM_SINK_RE.test(design.shimCode), false);
+    assert.equal(design.shimCode.includes("simulated-fallback"), false);
+    assert.equal(design.shimCode.includes("simulated: true"), false);
     assertValidJs(design.shimCode, `hf-shim:${modelId}:${runtimeMode}`);
+
+    if (runtimeMode === "webgpu-kernel") {
+      assert.match(design.shimCode, /@compute @workgroup_size\(64\)/);
+      assert.match(design.shimCode, /onnxruntime-web/);
+      assert.ok(design.defaultWgslKernel && design.defaultWgslKernel.includes("@compute"));
+      assert.match(design.idl, /runKernel/);
+      assert.match(design.idl, /inspectOnnxGraph/);
+    }
+    if (runtimeMode === "hf-inference") {
+      assert.match(design.shimCode, /\/api\/hf-models\/infer/);
+    }
 
     const validatedSpec = validateIdlSpecInput(
       {
@@ -123,9 +254,15 @@ test("designWebApiForHfModel generates valid WebIDL + verified executable browse
     assert.match(design.idl, new RegExp(`\\b${expectedMethod}\\b`));
   }
 
-  // Exercise all-MiniLM-L6-v2 shim directly in node:vm
+  // Default runtimeMode must be transformers-js (never simulated)
   const embedMeta = await inspectHfModel("Xenova/all-MiniLM-L6-v2", { offline: true });
-  const { design: embedDesign } = await designWebApiForHfModel({ modelMeta: embedMeta, runtimeMode: "simulated" });
+  const { design: defaultDesign } = await designWebApiForHfModel({ modelMeta: embedMeta });
+  assert.equal(defaultDesign.runtimeMode, "transformers-js");
+  const { design: legacyDesign } = await designWebApiForHfModel({ modelMeta: embedMeta, runtimeMode: "simulated" });
+  assert.equal(legacyDesign.runtimeMode, "transformers-js");
+
+  // Exercise real helper & metadata contract on webgpu-kernel shim in node:vm
+  const { design: kernelDesign } = await designWebApiForHfModel({ modelMeta: embedMeta, runtimeMode: "webgpu-kernel" });
   const sandbox = {
     navigator: {},
     EventTarget,
@@ -140,11 +277,53 @@ test("designWebApiForHfModel generates valid WebIDL + verified executable browse
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(embedDesign.shimCode, sandbox);
-  const res1 = await sandbox.navigator.ai.embedder.embed("Hello Web AI");
-  const res2 = await sandbox.navigator.ai.embedder.embed("Hello Web AI");
-  assert.equal(res1.dimensions, 16);
-  assert.equal(sandbox.navigator.ai.embedder.cosineSimilarity(res1.vector, res2.vector), 1);
+  vm.runInContext(kernelDesign.shimCode, sandbox);
+  assert.equal(sandbox.navigator.ai.embedder.runtimeMode, "webgpu-kernel");
+  assert.equal(typeof sandbox.navigator.ai.embedder.runKernel, "function");
+  assert.equal(typeof sandbox.navigator.ai.embedder.inspectOnnxGraph, "function");
+  assert.match(sandbox.navigator.ai.embedder.defaultWgslKernel, /@compute @workgroup_size/);
+  assert.equal(sandbox.navigator.ai.embedder.cosineSimilarity([1, 0, 0], [1, 0, 0]), 1);
+  assert.equal(await sandbox.navigator.ai.embedder.availability(), "downloadable");
+});
+
+test("runHfInference validates model IDs, proxies HF Router, and surfaces auth/loading errors cleanly", async () => {
+  await assert.rejects(
+    () => runHfInference({ modelId: "../bad/repo", inputs: "hi" }),
+    (err) => err.code === "InvalidHfModelId",
+  );
+
+  const okRes = await runHfInference({
+    modelId: "Xenova/all-MiniLM-L6-v2",
+    task: "feature-extraction",
+    inputs: "hello world",
+    env: { HF_TOKEN: "test-token-value" },
+    fetchImpl: async (url, init) => {
+      assert.equal(url, "https://router.huggingface.co/hf-inference/models/Xenova/all-MiniLM-L6-v2");
+      assert.equal(init.headers.authorization, "Bearer test-token-value");
+      return { ok: true, status: 200, async text() { return JSON.stringify([0.1, 0.2, 0.3]); } };
+    },
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.hasToken, true);
+  assert.deepEqual(okRes.raw, [0.1, 0.2, 0.3]);
+
+  await assert.rejects(
+    () => runHfInference({
+      modelId: "google/gemma-4-31B-it",
+      inputs: "hi",
+      fetchImpl: async () => ({ ok: false, status: 401, async text() { return JSON.stringify({ error: "Unauthorized" }); } }),
+    }),
+    (err) => err.code === "HfAuthRequired",
+  );
+
+  await assert.rejects(
+    () => runHfInference({
+      modelId: "google/gemma-4-31B-it",
+      inputs: "hi",
+      fetchImpl: async () => ({ ok: false, status: 503, async text() { return JSON.stringify({ error: "Loading", estimated_time: 18.4 }); } }),
+    }),
+    (err) => err.code === "HfModelLoading" && err.estimatedTime === 18.4,
+  );
 });
 
 test("diagnostics-advisor diagnoses observer/error events, persists JSONL, ingests activityBus failures, and executes self-heal", async () => {
@@ -304,13 +483,24 @@ test("HTTP integration: /hf-api-studio.html, /api/hf-models/*, and /api/diagnost
     const pageRes = await fetch(`${origin}/hf-api-studio.html`);
     assert.equal(pageRes.status, 200);
     const pageHtml = await pageRes.text();
-    assert.match(pageHtml, /Hugging Face Model/);
+    assert.match(pageHtml, /HF Model Studio/);
 
     const listRes = await fetch(`${origin}/api/hf-models?q=minilm`);
     assert.equal(listRes.status, 200);
     const listData = await listRes.json();
     assert.equal(listData.ok, true);
     assert.ok(listData.results.some((m) => m.hfId === "Xenova/all-MiniLM-L6-v2"));
+
+    const filteredRes = await fetch(
+      `${origin}/api/hf-models?source=curated&task=automatic-speech-recognition&author=onnx-community&sort=downloads&direction=asc`,
+    );
+    assert.equal(filteredRes.status, 200);
+    const filteredData = await filteredRes.json();
+    assert.equal(filteredData.ok, true);
+    assert.equal(filteredData.source, "curated");
+    assert.equal(filteredData.direction, "asc");
+    assert.equal(filteredData.results.length, 1);
+    assert.equal(filteredData.results[0].hfId, "onnx-community/whisper-base_timestamped");
 
     const inspRes = await fetch(`${origin}/api/hf-models/inspect`, {
       method: "POST",
@@ -326,7 +516,6 @@ test("HTTP integration: /hf-api-studio.html, /api/hf-models/*, and /api/diagnost
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         modelId: "Xenova/all-MiniLM-L6-v2",
-        runtimeMode: "simulated",
         offline: true,
         saveAndSynthesize: true,
       }),
@@ -336,6 +525,14 @@ test("HTTP integration: /hf-api-studio.html, /api/hf-models/*, and /api/diagnost
     assert.equal(designData.ok, true);
     assert.equal(designData.verification.ok, true);
     assert.equal(designData.design.mount, "navigator.ai.embedder");
+    assert.equal(designData.design.runtimeMode, "transformers-js");
+
+    const badInferRes = await fetch(`${origin}/api/hf-models/infer`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ modelId: "../bad/repo", inputs: "hi" }),
+    });
+    assert.equal(badInferRes.status, 400);
 
     const postDiag = await fetch(`${origin}/api/diagnostics`, {
       method: "POST",

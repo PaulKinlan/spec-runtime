@@ -122,7 +122,7 @@ export const PAGE_FLOW_META = {
   "/docs.html": { declaration: "Documentation Reference", loadTiming: "Instant static", transports: "Full system guide" },
   "/transports.html": { declaration: "Host Transport Directory", loadTiming: "Reads /api/transports + /api/permissions", transports: "18 built-in + host-*" },
   "/idl-studio.html": { declaration: "Interactive WebIDL", loadTiming: "On-demand 2-half synth", transports: "pure-js / 18 built-in / host-*" },
-  "/hf-api-studio.html": { declaration: "HF Model -> WebIDL", loadTiming: "Simulated or Transformers.js", transports: "pure-js (WebGPU / WASM)" },
+  "/hf-api-studio.html": { declaration: "HF Model -> WebIDL", loadTiming: "Transformers.js, WebGPU Kernel, or HF Router", transports: "pure-js (WebGPU / WASM) or HF proxy" },
   "/spec-labs.html": { declaration: "Spec Verification Labs", loadTiming: "Server & VM APIs", transports: "Middleware + VM + DevRel" },
   "/primitive-lab.html": { declaration: "CSS / Canvas / Pure-JS", loadTiming: "Instant static + Blob import", transports: "None (pure browser)" },
   "/compare-formats.html": { declaration: "Artifact Provenance", loadTiming: "Reads /api/provenance", transports: "All cached artifacts" },

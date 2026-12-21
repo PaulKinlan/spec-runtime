@@ -2,7 +2,8 @@ import { executeSelfHeal } from "../diagnostics-advisor.js";
 import {
   designWebApiForHfModel,
   inspectHfModel,
-  searchHfCatalog,
+  runHfInference,
+  searchHfHubModels,
 } from "../hf-api-studio.js";
 import {
   parseWebIdlContract,
@@ -31,11 +32,25 @@ export async function handleHfAndDiagnosticsRoutes(req, res, reqUrl, ctx) {
       sendJson(res, 405, { ok: false, error: "Method not allowed" });
       return true;
     }
+    const cfg = runtimeConfig.get();
+    const isMock = Boolean(cfg?.mock);
     const q = reqUrl.searchParams.get("q") || "";
     const task = reqUrl.searchParams.get("task") || "";
-    const limit = Number(reqUrl.searchParams.get("limit") || 24);
-    const data = searchHfCatalog({ query: q, task, limit });
-    sendJson(res, 200, { ok: true, ...data });
+    const author = reqUrl.searchParams.get("author") || "";
+    const sort = reqUrl.searchParams.get("sort") || "downloads";
+    const direction = reqUrl.searchParams.get("direction") || "desc";
+    const cursor = reqUrl.searchParams.get("cursor") || "";
+    const explicitSource = reqUrl.searchParams.get("source");
+    const source = explicitSource || (isMock ? "curated" : "transformers-js");
+    const offlineParam = reqUrl.searchParams.get("offline");
+    const offline = offlineParam === "1" || offlineParam === "true" || (isMock && source !== "curated");
+    const limit = Math.max(1, Math.min(60, Number(reqUrl.searchParams.get("limit") || 30)));
+    try {
+      const data = await searchHfHubModels({ query: q, task, source, sort, direction, author, cursor, limit, offline });
+      sendJson(res, 200, { ok: true, mockMode: isMock, ...data });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: String(err?.message || err) });
+    }
     return true;
   }
 
@@ -55,10 +70,56 @@ export async function handleHfAndDiagnosticsRoutes(req, res, reqUrl, ctx) {
       const model = await inspectHfModel(body?.modelId || "", {
         offline: Boolean(body?.offline),
       });
-      sendJson(res, 200, { ok: true, model });
+      sendJson(res, 200, {
+        ok: true,
+        model: {
+          ...model,
+          hasServerHfToken: Boolean(process.env.HF_TOKEN || process.env.HUGGINGFACE_HUB_TOKEN),
+        },
+      });
     } catch (err) {
       const status = err?.code === "InvalidHfModelId" || err instanceof TypeError ? 400 : 500;
       sendJson(res, status, { ok: false, error: String(err?.message || err), code: err?.code || "Error" });
+    }
+    return true;
+  }
+
+  if (pathname === "/api/hf-models/infer") {
+    if (req.method !== "POST") {
+      sendJson(res, 405, { ok: false, error: "Method not allowed" });
+      return true;
+    }
+    let body;
+    try {
+      body = await readJsonBody(req, 262144);
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+      return true;
+    }
+    try {
+      const result = await runHfInference({
+        modelId: body?.modelId || "",
+        task: body?.task || "",
+        inputs: body?.inputs,
+        parameters: body?.parameters && typeof body.parameters === "object" ? body.parameters : {},
+      });
+      sendJson(res, 200, result);
+    } catch (err) {
+      const code = err?.code || "Error";
+      const status =
+        code === "InvalidHfModelId" || err instanceof TypeError
+          ? 400
+          : code === "HfAuthRequired"
+            ? 401
+            : code === "HfModelLoading"
+              ? 503
+              : 502;
+      sendJson(res, status, {
+        ok: false,
+        error: String(err?.message || err),
+        code,
+        estimatedTime: err?.estimatedTime ?? null,
+      });
     }
     return true;
   }
@@ -82,7 +143,7 @@ export async function handleHfAndDiagnosticsRoutes(req, res, reqUrl, ctx) {
         : await inspectHfModel(body?.modelId || "", { offline: Boolean(body?.offline) });
       const designed = await designWebApiForHfModel({
         modelMeta: model,
-        runtimeMode: body?.runtimeMode || "simulated",
+        runtimeMode: body?.runtimeMode || "transformers-js",
         customGoal: body?.customGoal || "",
         mountOverride: body?.mountOverride || "",
         llmOptions: cfg,

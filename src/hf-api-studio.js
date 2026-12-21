@@ -10,6 +10,9 @@ export const PKG_ROOT = path.resolve(THIS_DIR, "..");
 
 export const HF_MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/;
 export const TRANSFORMERS_JS_CDN_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5";
+export const ONNXRUNTIME_WEB_CDN_URL = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.webgpu.min.mjs";
+export const HF_INFERENCE_ROUTER_BASE = "https://router.huggingface.co/hf-inference/models";
+export const HF_RUNTIME_MODES = Object.freeze(["transformers-js", "webgpu-kernel", "hf-inference"]);
 
 function deepFreeze(value) {
   if (!value || typeof value !== "object") return value;
@@ -166,15 +169,159 @@ const TASK_TO_MOUNT = Object.freeze({
   "feature-extraction": { mount: "navigator.ai.embedder", iface: "AIEmbedderFactory", method: "embed" },
   "sentence-similarity": { mount: "navigator.ai.embedder", iface: "AIEmbedderFactory", method: "embed" },
   "object-detection": { mount: "navigator.ai.objectDetector", iface: "AIObjectDetectorFactory", method: "detect" },
+  "image-segmentation": { mount: "navigator.ai.objectDetector", iface: "AIObjectDetectorFactory", method: "detect" },
   "text-classification": { mount: "navigator.ai.textClassifier", iface: "AITextClassifierFactory", method: "classify" },
   "zero-shot-classification": { mount: "navigator.ai.textClassifier", iface: "AITextClassifierFactory", method: "classify" },
   translation: { mount: "navigator.ai.translator", iface: "AITranslatorFactory", method: "translate" },
   "image-text-to-text": { mount: "navigator.ai.visionLanguage", iface: "AIVisionLanguageFactory", method: "describe" },
   "image-to-text": { mount: "navigator.ai.visionLanguage", iface: "AIVisionLanguageFactory", method: "describe" },
+  "any-to-any": { mount: "navigator.ai.visionLanguage", iface: "AIVisionLanguageFactory", method: "describe" },
   "zero-shot-image-classification": { mount: "navigator.ai.zeroShotVision", iface: "AIZeroShotVisionFactory", method: "classifyImage" },
   "image-classification": { mount: "navigator.ai.zeroShotVision", iface: "AIZeroShotVisionFactory", method: "classifyImage" },
   "depth-estimation": { mount: "navigator.ai.depthEstimator", iface: "AIDepthEstimatorFactory", method: "estimateDepth" },
+  summarization: { mount: "navigator.ai.languageModel", iface: "AILanguageModelFactory", method: "prompt" },
+  "question-answering": { mount: "navigator.ai.languageModel", iface: "AILanguageModelFactory", method: "prompt" },
+  "fill-mask": { mount: "navigator.ai.languageModel", iface: "AILanguageModelFactory", method: "prompt" },
 });
+
+const HF_SORT_MAP = Object.freeze({
+  downloads: "downloads",
+  trending: "trendingScore",
+  likes: "likes",
+  recent: "lastModified",
+});
+
+const HF_SOURCE_SET = new Set(["transformers-js", "onnx", "hub", "curated"]);
+const HF_HUB_CACHE_TTL_MS = 60_000;
+const HF_HUB_CACHE_MAX = 64;
+const hubSearchCache = new Map();
+
+function inferModalityFromTask(task) {
+  const t = String(task || "").toLowerCase();
+  if (t === "automatic-speech-recognition" || t === "text-to-speech" || t === "audio-classification") return "audio";
+  if (t === "feature-extraction" || t === "sentence-similarity") return "embeddings";
+  if (t === "image-text-to-text" || t === "image-to-text" || t === "any-to-any") return "vision-language";
+  if (t === "object-detection" || t === "image-segmentation" || t === "zero-shot-image-classification" || t === "image-classification" || t === "depth-estimation") return "vision";
+  return "text";
+}
+
+function inferBackendFromTask(task) {
+  return (
+    task === "text-generation" ||
+    task === "automatic-speech-recognition" ||
+    task === "image-text-to-text" ||
+    task === "image-to-text" ||
+    task === "any-to-any" ||
+    task === "text-to-speech" ||
+    task === "depth-estimation"
+  ) ? "webgpu" : "wasm";
+}
+
+function extractLicenseFromTags(tags) {
+  if (!Array.isArray(tags)) return null;
+  for (const tag of tags) {
+    const s = String(tag || "").trim();
+    if (s.toLowerCase().startsWith("license:") && s.length > 8) {
+      return s.slice(8);
+    }
+  }
+  return null;
+}
+
+function extractCompactTags(tags, task) {
+  if (!Array.isArray(tags)) return [];
+  const out = [];
+  const seen = new Set();
+  const taskLower = String(task || "").toLowerCase();
+  for (const rawTag of tags) {
+    const t = String(rawTag || "").trim();
+    if (!t || t.length > 26) continue;
+    const low = t.toLowerCase();
+    if (
+      low === taskLower ||
+      low === "endpoints_compatible" ||
+      low === "autotrain_compatible" ||
+      low === "custom_code" ||
+      low === "conversational" ||
+      low === "model-index" ||
+      low === "eval-results" ||
+      low.startsWith("region:") ||
+      low.startsWith("license:") ||
+      low.startsWith("base_model:") ||
+      low.startsWith("arxiv:") ||
+      low.startsWith("dataset:") ||
+      low.startsWith("deploy:")
+    ) {
+      continue;
+    }
+    if (seen.has(low)) continue;
+    seen.add(low);
+    out.push(t);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+function normalizeHubModelEntry(raw, curatedMap, catalogMap) {
+  const hfId = String(raw?.id || raw?.modelId || "").trim();
+  if (!hfId || !HF_MODEL_ID_RE.test(hfId)) return null;
+  const key = hfId.toLowerCase();
+  const curated = curatedMap.get(key) || null;
+  const catalogHit = catalogMap.get(key) || null;
+  const [author, repoName] = hfId.split("/");
+  const tags = Array.isArray(raw?.tags) ? raw.tags : [];
+  const task =
+    String(raw?.pipeline_tag || "").trim() ||
+    curated?.task ||
+    catalogHit?.task ||
+    inferTaskFromModelIdOrTags(hfId, tags);
+  const backend = curated?.backend || catalogHit?.backend || inferBackendFromTask(task);
+  const dtype = curated?.dtype || catalogHit?.dtype || (backend === "webgpu" ? "q4f16" : "q8");
+  const libraryName = raw?.library_name ? String(raw.library_name).trim() : null;
+  const transformersJsReady =
+    Boolean(curated || catalogHit) ||
+    libraryName === "transformers.js" ||
+    tags.some((t) => String(t).toLowerCase() === "transformers.js");
+  const onnxReady =
+    transformersJsReady ||
+    tags.some((t) => String(t).toLowerCase() === "onnx");
+  const license = extractLicenseFromTags(tags);
+  const compactTags = extractCompactTags(tags, task);
+  const blurb =
+    curated?.blurb ||
+    catalogHit?.blurb ||
+    (compactTags.length
+      ? `${task} model by ${author} (${compactTags.slice(0, 3).join(", ")}).`
+      : `Hugging Face ${task} model published by ${author}.`);
+
+  return {
+    hfId,
+    author,
+    slug: (curated?.slug || catalogHit?.slug || hfId.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")).slice(0, 60),
+    name: curated?.name || catalogHit?.name || repoName || hfId,
+    task,
+    modality: curated?.modality || catalogHit?.modality || inferModalityFromTask(task),
+    backend,
+    dtype,
+    sizeMB: curated?.sizeMB ?? catalogHit?.sizeMB ?? null,
+    runtime: curated?.runtime || catalogHit?.runtime || (transformersJsReady ? "transformers.js" : libraryName || "huggingface"),
+    blurb,
+    downloads: typeof raw?.downloads === "number" ? raw.downloads : null,
+    likes: typeof raw?.likes === "number" ? raw.likes : null,
+    trendingScore: typeof raw?.trendingScore === "number" ? raw.trendingScore : null,
+    lastModified: raw?.lastModified || raw?.createdAt || null,
+    libraryName,
+    license,
+    onnxReady,
+    transformersJsReady,
+    gated: Boolean(raw?.gated),
+    tags: compactTags,
+    curated: Boolean(curated),
+    sourceCatalog: curated ? "curated" : catalogHit ? "webai.show" : "huggingface-hub",
+    suggestedMount: TASK_TO_MOUNT[task]?.mount || "navigator.ai.model",
+    hubUrl: `https://huggingface.co/${hfId}`,
+  };
+}
 
 let cachedCatalog = { path: null, mtimeMs: 0, entries: null };
 
@@ -260,8 +407,9 @@ export function inferTaskFromModelIdOrTags(hfId, tags = []) {
   if (/whisper|wav2vec|parakeet|asr|speech-recognition/.test(text)) return "automatic-speech-recognition";
   if (/kokoro|bark|mms-tts|speecht5|tts|text-to-speech/.test(text)) return "text-to-speech";
   if (/minilm|bge|e5-|gte-|embed|sentence-similarity|feature-extraction/.test(text)) return "feature-extraction";
-  if (/smolvlm|qwen.*vl|florence|llava|moondream|image-text-to-text|vlm/.test(text)) return "image-text-to-text";
+  if (/smolvlm|qwen.*vl|florence|llava|moondream|image-text-to-text|vlm|any-to-any/.test(text)) return "image-text-to-text";
   if (/depth-anything|depth-estimation|dpt-/.test(text)) return "depth-estimation";
+  if (/rmbg|segment|sam2|image-segmentation/.test(text)) return "image-segmentation";
   if (/clip|siglip|zero-shot-image/.test(text)) return "zero-shot-image-classification";
   if (/detr|yolo|rt-detr|owlvit|object-detection/.test(text)) return "object-detection";
   if (/m2m100|nllb|opus-mt|translation/.test(text)) return "translation";
@@ -269,14 +417,32 @@ export function inferTaskFromModelIdOrTags(hfId, tags = []) {
   return "text-generation";
 }
 
+function enrichLocalEntry(item, curatedMap) {
+  const author = item.hfId.includes("/") ? item.hfId.split("/")[0] : "";
+  const isCurated = curatedMap.has(item.hfId);
+  return {
+    ...item,
+    author,
+    modality: item.modality || inferModalityFromTask(item.task),
+    curated: isCurated,
+    onnxReady: true,
+    transformersJsReady: true,
+    sourceCatalog: isCurated ? "curated" : "webai.show",
+    suggestedMount: TASK_TO_MOUNT[item.task]?.mount || "navigator.ai.model",
+    hubUrl: `https://huggingface.co/${item.hfId}`,
+  };
+}
+
 export function searchHfCatalog({
   query = "",
   task = "",
+  author = "",
   limit = 24,
   catalogPath = defaultWebAiCatalogPath(),
 } = {}) {
   const cleanQuery = String(query || "").trim().toLowerCase();
   const cleanTask = String(task || "").trim().toLowerCase();
+  const cleanAuthor = String(author || "").trim().toLowerCase();
   const cap = Math.max(1, Math.min(100, Number(limit) || 24));
 
   const catalog = loadWebAiCatalogIndex(catalogPath);
@@ -294,15 +460,15 @@ export function searchHfCatalog({
   const results = [];
   for (const item of combined) {
     if (cleanTask && String(item.task || "").toLowerCase() !== cleanTask) continue;
+    if (cleanAuthor) {
+      const itemAuthor = item.hfId.includes("/") ? item.hfId.split("/")[0].toLowerCase() : "";
+      if (itemAuthor !== cleanAuthor) continue;
+    }
     if (cleanQuery) {
       const hay = `${item.hfId} ${item.name} ${item.task} ${item.blurb} ${item.slug}`.toLowerCase();
       if (!hay.includes(cleanQuery)) continue;
     }
-    results.push({
-      ...item,
-      curated: curatedMap.has(item.hfId),
-      suggestedMount: TASK_TO_MOUNT[item.task]?.mount || "navigator.ai.model",
-    });
+    results.push(enrichLocalEntry(item, curatedMap));
     if (results.length >= cap) break;
   }
 
@@ -312,6 +478,215 @@ export function searchHfCatalog({
     catalogTotal: catalog.total,
     results,
   };
+}
+
+function parseNextCursorFromLinkHeader(linkHeader) {
+  const raw = String(linkHeader || "").trim();
+  if (!raw) return null;
+  const parts = raw.split(",");
+  for (const part of parts) {
+    if (!/;\s*rel=["']?next["']?/i.test(part)) continue;
+    const match = /<([^>]+)>/.exec(part);
+    if (!match || !match[1]) continue;
+    try {
+      const nextUrl = new URL(match[1]);
+      const cursor = nextUrl.searchParams.get("cursor");
+      if (cursor) return cursor;
+    } catch {}
+  }
+  return null;
+}
+
+function sortLocalEntries(rows, sortKey, direction) {
+  const dir = direction === "asc" ? 1 : -1;
+  const copy = [...rows];
+  copy.sort((a, b) => {
+    if (sortKey === "name") return String(a.name || a.hfId).localeCompare(String(b.name || b.hfId)) * dir;
+    if (sortKey === "task") return String(a.task || "").localeCompare(String(b.task || "")) * dir;
+    if (sortKey === "likes") return ((Number(a.likes) || 0) - (Number(b.likes) || 0)) * dir;
+    if (sortKey === "downloads") return ((Number(a.downloads) || 0) - (Number(b.downloads) || 0)) * dir;
+    if (sortKey === "recent") {
+      const ta = a.lastModified ? Date.parse(a.lastModified) || 0 : 0;
+      const tb = b.lastModified ? Date.parse(b.lastModified) || 0 : 0;
+      return (ta - tb) * dir;
+    }
+    return 0;
+  });
+  return copy;
+}
+
+export async function searchHfHubModels({
+  query = "",
+  task = "",
+  source = "transformers-js",
+  sort = "downloads",
+  direction = "desc",
+  author = "",
+  cursor = "",
+  limit = 30,
+  offline = false,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 6000,
+  catalogPath = defaultWebAiCatalogPath(),
+} = {}) {
+  const cleanQuery = String(query || "").trim();
+  const cleanTask = String(task || "").trim().toLowerCase();
+  const cleanAuthor = String(author || "").trim();
+  const cleanCursor = String(cursor || "").trim();
+  const cleanDirection = String(direction || "").trim().toLowerCase() === "asc" ? "asc" : "desc";
+  const hfDirection = cleanDirection === "asc" ? "1" : "-1";
+  const cleanSource = HF_SOURCE_SET.has(String(source || "").trim().toLowerCase())
+    ? String(source).trim().toLowerCase()
+    : "transformers-js";
+  const rawSort = String(sort || "").trim().toLowerCase();
+  const cleanSortKey = Object.prototype.hasOwnProperty.call(HF_SORT_MAP, rawSort)
+    ? rawSort
+    : "downloads";
+  const hfSort = HF_SORT_MAP[cleanSortKey];
+  const cap = Math.max(1, Math.min(60, Number(limit) || 30));
+
+  if (cleanSource === "curated" || offline || typeof fetchImpl !== "function") {
+    const local = searchHfCatalog({
+      query: cleanQuery,
+      task: cleanTask,
+      author: cleanAuthor,
+      limit: cap,
+      catalogPath,
+    });
+    return {
+      source: cleanSource,
+      sort: rawSort === "name" || rawSort === "task" ? rawSort : cleanSortKey,
+      direction: cleanDirection,
+      author: cleanAuthor,
+      liveHub: false,
+      hubError: offline ? "offline" : null,
+      hasMore: false,
+      nextCursor: null,
+      ...local,
+      results: sortLocalEntries(local.results, rawSort === "name" || rawSort === "task" ? rawSort : cleanSortKey, cleanDirection),
+    };
+  }
+
+  const useCache = fetchImpl === globalThis.fetch;
+  const cacheKey = `${cleanSource}|${cleanSortKey}|${cleanDirection}|${cleanTask}|${cleanAuthor.toLowerCase()}|${cleanQuery.toLowerCase()}|${cleanCursor}|${cap}`;
+  if (useCache) {
+    const cached = hubSearchCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.payload;
+    }
+  }
+
+  const catalog = loadWebAiCatalogIndex(catalogPath);
+  const curatedMap = new Map(CURATED_HF_MODELS.map((m) => [m.hfId.toLowerCase(), m]));
+  const catalogMap = new Map(
+    catalog.available ? catalog.entries.map((m) => [m.hfId.toLowerCase(), m]) : [],
+  );
+
+  const params = new URLSearchParams();
+  if (cleanSource === "transformers-js") params.set("filter", "transformers.js");
+  else if (cleanSource === "onnx") params.set("filter", "onnx");
+  if (cleanQuery) params.set("search", cleanQuery);
+  if (cleanTask) params.set("pipeline_tag", cleanTask);
+  if (cleanAuthor) params.set("author", cleanAuthor);
+  params.set("sort", hfSort);
+  params.set("direction", hfDirection);
+  params.set("limit", String(cap));
+  if (cleanCursor) params.set("cursor", cleanCursor);
+
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), Math.max(500, timeoutMs)) : null;
+
+  try {
+    const url = `https://huggingface.co/api/models?${params.toString()}`;
+    const res = await fetchImpl(url, {
+      headers: { accept: "application/json" },
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res || !res.ok) {
+      throw new Error(res ? `HTTP ${res.status}` : "No response from Hugging Face Hub");
+    }
+    const rawList = await res.json();
+    if (!Array.isArray(rawList)) {
+      throw new Error("Unexpected Hugging Face Hub response format");
+    }
+
+    const linkHeader = typeof res.headers?.get === "function" ? res.headers.get("link") : "";
+    const nextCursor = parseNextCursorFromLinkHeader(linkHeader);
+    const hasMore = Boolean(nextCursor) || rawList.length > cap;
+    const seen = new Set();
+    const results = [];
+
+    if (!cleanCursor && cleanSource === "transformers-js" && cleanQuery) {
+      const localMatches = searchHfCatalog({
+        query: cleanQuery,
+        task: cleanTask,
+        author: cleanAuthor,
+        limit: 6,
+        catalogPath,
+      }).results;
+      for (const m of localMatches) {
+        const key = m.hfId.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        results.push(m);
+      }
+    }
+
+    for (const raw of rawList) {
+      const normalized = normalizeHubModelEntry(raw, curatedMap, catalogMap);
+      if (!normalized) continue;
+      const key = normalized.hfId.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push(normalized);
+      if (results.length >= cap) break;
+    }
+
+    const payload = {
+      source: cleanSource,
+      sort: cleanSortKey,
+      direction: cleanDirection,
+      author: cleanAuthor,
+      liveHub: true,
+      hubError: null,
+      hasMore,
+      nextCursor,
+      curated: CURATED_HF_MODELS,
+      catalogAvailable: catalog.available,
+      catalogTotal: catalog.total,
+      results,
+    };
+    if (useCache) {
+      if (hubSearchCache.size >= HF_HUB_CACHE_MAX) {
+        const oldestKey = hubSearchCache.keys().next().value;
+        hubSearchCache.delete(oldestKey);
+      }
+      hubSearchCache.set(cacheKey, { expiresAt: Date.now() + HF_HUB_CACHE_TTL_MS, payload });
+    }
+    return payload;
+  } catch (err) {
+    const local = searchHfCatalog({
+      query: cleanQuery,
+      task: cleanTask,
+      author: cleanAuthor,
+      limit: cap,
+      catalogPath,
+    });
+    return {
+      source: cleanSource,
+      sort: cleanSortKey,
+      direction: cleanDirection,
+      author: cleanAuthor,
+      liveHub: false,
+      fallbackToLocal: true,
+      hubError: String(err?.message || err),
+      hasMore: false,
+      nextCursor: null,
+      ...local,
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function inspectHfModel(
@@ -358,9 +733,18 @@ export async function inspectHfModel(
 
   const tags = Array.isArray(hubData?.tags) ? hubData.tags : [];
   const siblings = Array.isArray(hubData?.siblings) ? hubData.siblings : [];
-  const onnxReady =
+  const allOnnxFiles = siblings
+    .map((s) => String(s?.rfilename || "").trim())
+    .filter((name) => /\.onnx$/i.test(name));
+  const onnxFileCount = allOnnxFiles.length;
+  const onnxFiles = allOnnxFiles.slice(0, 8);
+  const transformersJsReady =
     Boolean(curated || catalogHit) ||
-    siblings.some((s) => /\.onnx$/i.test(String(s?.rfilename || ""))) ||
+    hubData?.library_name === "transformers.js" ||
+    tags.some((t) => String(t).toLowerCase() === "transformers.js");
+  const onnxReady =
+    transformersJsReady ||
+    onnxFileCount > 0 ||
     tags.some((t) => /^(onnx|transformers\.js)$/i.test(String(t)));
 
   const task =
@@ -372,12 +756,12 @@ export async function inspectHfModel(
   const backend =
     curated?.backend ||
     catalogHit?.backend ||
-    (task === "text-generation" || task === "automatic-speech-recognition" || task === "image-text-to-text" || task === "text-to-speech" || task === "depth-estimation"
-      ? "webgpu"
-      : "wasm");
+    inferBackendFromTask(task);
 
   const dtype = curated?.dtype || catalogHit?.dtype || (backend === "webgpu" ? "q4f16" : "q8");
   const name = curated?.name || catalogHit?.name || hfId.split("/")[1] || hfId;
+  const author = hfId.includes("/") ? hfId.split("/")[0] : "";
+  const license = extractLicenseFromTags(tags);
   const blurb =
     curated?.blurb ||
     catalogHit?.blurb ||
@@ -385,16 +769,23 @@ export async function inspectHfModel(
 
   return {
     hfId,
+    author,
+    hubUrl: `https://huggingface.co/${hfId}`,
     slug: (curated?.slug || catalogHit?.slug || hfId.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")).slice(0, 60),
     name,
     task,
-    modality: curated?.modality || catalogHit?.modality || "ai",
+    modality: curated?.modality || catalogHit?.modality || inferModalityFromTask(task),
     backend,
     dtype,
     sizeMB: curated?.sizeMB ?? catalogHit?.sizeMB ?? null,
     runtime: curated?.runtime || catalogHit?.runtime || "transformers.js",
     blurb,
     onnxReady,
+    transformersJsReady,
+    onnxFileCount,
+    onnxFiles,
+    license,
+    lastModified: hubData?.lastModified || hubData?.createdAt || null,
     libraryName: hubData?.library_name || (onnxReady ? "transformers.js" : "transformers"),
     downloads: typeof hubData?.downloads === "number" ? hubData.downloads : null,
     likes: typeof hubData?.likes === "number" ? hubData.likes : null,
@@ -597,10 +988,151 @@ function taskContractSpec(task) {
   }
 }
 
+function defaultWgslKernelForTask(task) {
+  if (task === "feature-extraction" || task === "sentence-similarity") {
+    return `// Custom WebGPU WGSL L2-Normalization Kernel for embeddings
+struct Params { count: u32, invNorm: f32 };
+@group(0) @binding(0) var<storage, read> inputBuf: array<f32>;
+@group(0) @binding(1) var<storage, read_write> outputBuf: array<f32>;
+@group(0) @binding(2) var<uniform> params: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= params.count) { return; }
+  outputBuf[i] = inputBuf[i] * params.invNorm;
+}`;
+  }
+  if (task === "text-classification" || task === "zero-shot-classification" || task === "zero-shot-image-classification" || task === "image-classification") {
+    return `// Custom WebGPU WGSL Logit Softmax / Exp-Scale Kernel
+struct Params { count: u32, scale: f32 };
+@group(0) @binding(0) var<storage, read> inputBuf: array<f32>;
+@group(0) @binding(1) var<storage, read_write> outputBuf: array<f32>;
+@group(0) @binding(2) var<uniform> params: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= params.count) { return; }
+  let v = clamp(inputBuf[i] - params.scale, -20.0, 20.0);
+  outputBuf[i] = exp(v);
+}`;
+  }
+  return `// Custom WebGPU WGSL Elementwise Activation Kernel
+struct Params { count: u32, scale: f32 };
+@group(0) @binding(0) var<storage, read> inputBuf: array<f32>;
+@group(0) @binding(1) var<storage, read_write> outputBuf: array<f32>;
+@group(0) @binding(2) var<uniform> params: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= params.count) { return; }
+  let x = inputBuf[i] * params.scale;
+  outputBuf[i] = x / (1.0 + abs(x));
+}`;
+}
+
+export async function runHfInference({
+  modelId,
+  task = "",
+  inputs,
+  parameters = {},
+  fetchImpl = globalThis.fetch,
+  env = process.env,
+  timeoutMs = 30000,
+} = {}) {
+  const hfId = normalizeHfModelId(modelId);
+  if (typeof fetchImpl !== "function") {
+    throw makeCodedError(Error, "HfInferenceError", "No fetch implementation available");
+  }
+  const token = String(env?.HF_TOKEN || env?.HUGGINGFACE_HUB_TOKEN || "").trim();
+  const headers = {
+    "content-type": "application/json",
+    accept: "application/json",
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+  };
+
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), Math.max(1000, timeoutMs)) : null;
+  const t0 = Date.now();
+  try {
+    const cleanTask = String(task || "").trim().toLowerCase();
+    const useChatEndpoint = cleanTask === "text-generation" && inputs && typeof inputs === "object" && Array.isArray(inputs.messages);
+    const url = useChatEndpoint
+      ? "https://router.huggingface.co/v1/chat/completions"
+      : `${HF_INFERENCE_ROUTER_BASE}/${hfId}`;
+    const bodyPayload = useChatEndpoint
+      ? { model: hfId, messages: inputs.messages, ...(parameters || {}) }
+      : { inputs, ...(parameters && Object.keys(parameters).length ? { parameters } : {}) };
+
+    const res = await fetchImpl(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(bodyPayload),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+
+    const text = await res.text();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+
+    if (res.status === 401 || res.status === 403) {
+      throw makeCodedError(
+        Error,
+        "HfAuthRequired",
+        `Hugging Face Router returned HTTP ${res.status} for '${hfId}'. Set HF_TOKEN in your environment and restart spec-runtime.`,
+      );
+    }
+    if (res.status === 503) {
+      const est = parsed && typeof parsed === "object" && Number.isFinite(Number(parsed.estimated_time))
+        ? Number(parsed.estimated_time)
+        : null;
+      const err = makeCodedError(
+        Error,
+        "HfModelLoading",
+        `Model '${hfId}' is warming up on Hugging Face Router${est ? ` (~${Math.round(est)}s)` : ""}. Retry shortly.`,
+      );
+      err.estimatedTime = est;
+      throw err;
+    }
+    if (!res.ok) {
+      const detail = parsed && typeof parsed === "object"
+        ? String(parsed.error || parsed.message || JSON.stringify(parsed).slice(0, 240))
+        : String(parsed || "").slice(0, 240);
+      throw makeCodedError(Error, "HfInferenceError", `HTTP ${res.status} from Hugging Face Router: ${detail}`);
+    }
+
+    return {
+      ok: true,
+      modelId: hfId,
+      task: cleanTask || null,
+      raw: parsed,
+      latencyMs: Math.max(1, Date.now() - t0),
+      hasToken: Boolean(token),
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function buildHfWebIdl({ modelMeta, mount, runtimeMode, contractSpec }) {
+  const kernelAttrs = runtimeMode === "webgpu-kernel"
+    ? ["  readonly attribute DOMString defaultWgslKernel;"]
+    : [];
+  const kernelMethods = runtimeMode === "webgpu-kernel"
+    ? [
+        "  Promise<object> inspectOnnxGraph();",
+        "  Promise<object> runKernel(DOMString wgslCode, sequence<double> inputData, optional object options = {});",
+      ]
+    : [];
   return [
     'enum AIAvailabilityState { "unavailable", "downloadable", "downloading", "available" };',
-    'enum AIBackendMode { "webgpu", "wasm", "simulated" };',
+    'enum AIBackendMode { "webgpu", "wasm", "webgpu-kernel", "hf-inference" };',
     "",
     "dictionary AIModelOptions {",
     "  AIBackendMode device;",
@@ -618,10 +1150,12 @@ function buildHfWebIdl({ modelMeta, mount, runtimeMode, contractSpec }) {
     "  readonly attribute DOMString task;",
     "  readonly attribute DOMString runtimeMode;",
     "  readonly attribute AIAvailabilityState status;",
+    ...kernelAttrs,
     "  Promise<AIAvailabilityState> availability(optional AIModelOptions options = {});",
     "  Promise<object> capabilities();",
     "  Promise<object> create(optional AIModelOptions options = {});",
     ...contractSpec.methods,
+    ...kernelMethods,
     "};",
   ].join("\n");
 }
@@ -629,6 +1163,7 @@ function buildHfWebIdl({ modelMeta, mount, runtimeMode, contractSpec }) {
 function buildHfBrowserShim({ modelMeta, mount, runtimeMode, contractSpec, idl }) {
   const contract = parseWebIdlContract(idl, mount);
   const specHash = sha256Hex(JSON.stringify({ hfId: modelMeta.hfId, mount, runtimeMode, idl })).slice(0, 16);
+  const defaultWgsl = defaultWgslKernelForTask(modelMeta.task);
 
   return `(() => {
   const HF_ID = ${JSON.stringify(modelMeta.hfId)};
@@ -637,34 +1172,25 @@ function buildHfBrowserShim({ modelMeta, mount, runtimeMode, contractSpec, idl }
   const PREFERRED_BACKEND = ${JSON.stringify(modelMeta.backend || "wasm")};
   const DEFAULT_DTYPE = ${JSON.stringify(modelMeta.dtype || "q8")};
   const TRANSFORMERS_URL = ${JSON.stringify(TRANSFORMERS_JS_CDN_URL)};
+  const ORT_WEB_URL = ${JSON.stringify(ONNXRUNTIME_WEB_CDN_URL)};
   const MOUNT_PATH = ${JSON.stringify(mount)};
+  const DEFAULT_WGSL_KERNEL = ${JSON.stringify(defaultWgsl)};
 
   const et = new EventTarget();
-  let currentStatus = RUNTIME_MODE === "simulated" ? "available" : "downloadable";
+  let currentStatus = RUNTIME_MODE === "hf-inference" ? "available" : "downloadable";
   let loadedPipelinePromise = null;
-  let loadedDevice = RUNTIME_MODE === "simulated" ? "simulated" : PREFERRED_BACKEND;
+  let loadedDevice = RUNTIME_MODE === "hf-inference" ? "hf-inference" : PREFERRED_BACKEND;
 
   async function detectRealBackend(requested) {
-    if (RUNTIME_MODE === "simulated") return "simulated";
+    if (RUNTIME_MODE === "hf-inference") return "hf-inference";
     const pref = requested || PREFERRED_BACKEND;
-    if (pref === "webgpu" && typeof navigator !== "undefined" && navigator.gpu?.requestAdapter) {
+    if ((pref === "webgpu" || RUNTIME_MODE === "webgpu-kernel") && typeof navigator !== "undefined" && navigator.gpu?.requestAdapter) {
       try {
         const adapter = await navigator.gpu.requestAdapter();
         if (adapter) return "webgpu";
       } catch {}
     }
     return "wasm";
-  }
-
-  function deterministicVector(text, dims = 16) {
-    const s = String(text || "");
-    const vec = new Array(dims).fill(0);
-    for (let i = 0; i < s.length; i += 1) {
-      const code = s.charCodeAt(i);
-      vec[i % dims] += ((code % 31) - 15) / 15;
-    }
-    const norm = Math.sqrt(vec.reduce((sum, v) => sum + v * v, 0)) || 1;
-    return vec.map((v) => Number((v / norm).toFixed(4)));
   }
 
   function cosineSimilarity(a, b) {
@@ -682,34 +1208,19 @@ function buildHfBrowserShim({ modelMeta, mount, runtimeMode, contractSpec, idl }
       na += x * x;
       nb += y * y;
     }
-    return na > 0 && nb > 0 ? Number((dot / (Math.sqrt(na) * Math.sqrt(nb))).toFixed(4)) : 0;
+    return na > 0 && nb > 0 ? Number((dot / (Math.sqrt(na) * Math.sqrt(nb))).toFixed(6)) : 0;
   }
 
-  async function ensureTransformersPipeline(options = {}) {
-    if (loadedPipelinePromise) return loadedPipelinePromise;
-    currentStatus = "downloading";
-    et.dispatchEvent(new CustomEvent("change", { detail: { status: currentStatus, hfId: HF_ID } }));
-    loadedPipelinePromise = (async () => {
-      const { pipeline, env } = await import(TRANSFORMERS_URL);
-      env.allowLocalModels = false;
-      loadedDevice = await detectRealBackend(options.device);
-      const pipe = await pipeline(TASK, HF_ID, {
-        device: loadedDevice,
-        dtype: options.dtype || DEFAULT_DTYPE,
-        progress_callback: (p) => {
-          et.dispatchEvent(new CustomEvent("change", { detail: { status: p?.status || "progress", progress: p } }));
-          if (typeof options.monitor === "function") options.monitor(p);
-        },
-      });
-      currentStatus = "available";
-      et.dispatchEvent(new CustomEvent("change", { detail: { status: currentStatus, hfId: HF_ID, device: loadedDevice } }));
-      return pipe;
-    })().catch((err) => {
-      loadedPipelinePromise = null;
-      currentStatus = "downloadable";
-      throw err;
-    });
-    return loadedPipelinePromise;
+  function toFlatNumberArray(raw) {
+    if (!raw) return [];
+    if (raw instanceof Float32Array || raw instanceof Float64Array) return Array.from(raw);
+    if (ArrayBuffer.isView(raw) && typeof raw.length === "number") return Array.from(raw);
+    if (raw.data && (ArrayBuffer.isView(raw.data) || Array.isArray(raw.data))) return Array.from(raw.data);
+    if (Array.isArray(raw)) {
+      if (raw.length && Array.isArray(raw[0])) return raw.flat(Infinity).map(Number);
+      return raw.map(Number);
+    }
+    return [];
   }
 
   function assertNotAborted(options) {
@@ -720,169 +1231,387 @@ function buildHfBrowserShim({ modelMeta, mount, runtimeMode, contractSpec, idl }
     }
   }
 
-  async function runInference(arg1, arg2, opts = {}) {
-    assertNotAborted(opts);
-    const t0 = typeof performance !== "undefined" && performance?.now ? performance.now() : Date.now();
-    let activeDevice = loadedDevice;
+  async function ensureTransformersPipeline(options = {}) {
+    if (loadedPipelinePromise) return loadedPipelinePromise;
+    currentStatus = "downloading";
+    et.dispatchEvent(new CustomEvent("change", { detail: { status: "downloading", hfId: HF_ID, progress: 0 } }));
+    loadedPipelinePromise = (async () => {
+      const { pipeline, env } = await import(TRANSFORMERS_URL);
+      env.allowLocalModels = false;
+      loadedDevice = await detectRealBackend(options.device);
+      const pipe = await pipeline(TASK, HF_ID, {
+        device: loadedDevice,
+        dtype: options.dtype || DEFAULT_DTYPE,
+        progress_callback: (p) => {
+          const pct = typeof p?.progress === "number" ? Math.round(p.progress) : null;
+          et.dispatchEvent(new CustomEvent("change", {
+            detail: {
+              status: p?.status || "progress",
+              file: p?.file || "",
+              progress: pct,
+              loaded: p?.loaded ?? null,
+              total: p?.total ?? null,
+            },
+          }));
+          if (typeof options.monitor === "function") options.monitor(p);
+        },
+      });
+      currentStatus = "available";
+      et.dispatchEvent(new CustomEvent("change", { detail: { status: "available", hfId: HF_ID, device: loadedDevice, progress: 100 } }));
+      return pipe;
+    })().catch((err) => {
+      loadedPipelinePromise = null;
+      currentStatus = "downloadable";
+      et.dispatchEvent(new CustomEvent("change", { detail: { status: "error", hfId: HF_ID, error: String(err?.message || err) } }));
+      throw err;
+    });
+    return loadedPipelinePromise;
+  }
 
-    if (RUNTIME_MODE === "transformers-js") {
-      try {
-        const pipe = await ensureTransformersPipeline(opts);
-        activeDevice = loadedDevice;
-        const raw = TASK === "zero-shot-image-classification"
-          ? await pipe(arg1, arg2)
-          : TASK === "image-text-to-text"
-            ? await pipe(arg1, arg2 || "Describe this image.")
-            : await pipe(arg1, arg2 && typeof arg2 === "object" ? arg2 : undefined);
-        const elapsed = Math.max(1, Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0));
-        return { raw, elapsed, activeDevice, simulated: false };
-      } catch (err) {
-        activeDevice = "simulated-fallback";
-      }
+  async function runWebGpuKernel(wgslCode, inputData, options = {}) {
+    if (typeof navigator === "undefined" || !navigator.gpu?.requestAdapter) {
+      const err = new Error("WebGPUUnavailableError: navigator.gpu is not available in this browser context.");
+      err.name = "WebGPUUnavailableError";
+      throw err;
     }
+    const code = String(wgslCode || DEFAULT_WGSL_KERNEL);
+    const arr = Float32Array.from(Array.isArray(inputData) || ArrayBuffer.isView(inputData) ? inputData : []);
+    if (!arr.length) {
+      return { output: [], workgroups: 0, latencyMs: 0, device: "webgpu", wgslLines: code.split(/\\r?\\n/).length };
+    }
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) {
+      const err = new Error("WebGPUUnavailableError: No WebGPU adapter was returned by navigator.gpu.requestAdapter().");
+      err.name = "WebGPUUnavailableError";
+      throw err;
+    }
+    const device = await adapter.requestDevice();
+    try {
+      const byteLength = Math.max(4, arr.byteLength);
+      const inputBuf = device.createBuffer({
+        size: byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(inputBuf, 0, arr);
 
-    const elapsed = Math.max(2, Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0) + 4);
-    if (TASK === "feature-extraction" || TASK === "sentence-similarity") {
-      const vec = deterministicVector(arg1, 16);
+      const outputBuf = device.createBuffer({
+        size: byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      });
+      const readBuf = device.createBuffer({
+        size: byteLength,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      });
+
+      let paramFloat = 1.0;
+      if (typeof options.scale === "number" && Number.isFinite(options.scale)) {
+        paramFloat = options.scale;
+      } else if (TASK === "feature-extraction" || TASK === "sentence-similarity") {
+        let sumSq = 0;
+        for (let i = 0; i < arr.length; i += 1) sumSq += arr[i] * arr[i];
+        paramFloat = sumSq > 0 ? 1 / Math.sqrt(sumSq) : 1;
+      } else if (TASK === "text-classification" || TASK === "zero-shot-classification" || TASK === "zero-shot-image-classification" || TASK === "image-classification") {
+        let maxVal = -Infinity;
+        for (let i = 0; i < arr.length; i += 1) if (arr[i] > maxVal) maxVal = arr[i];
+        paramFloat = Number.isFinite(maxVal) ? maxVal : 0;
+      }
+
+      const uniformBuf = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const uniformData = new ArrayBuffer(16);
+      const uniformView = new DataView(uniformData);
+      uniformView.setUint32(0, arr.length, true);
+      uniformView.setFloat32(4, paramFloat, true);
+      device.queue.writeBuffer(uniformBuf, 0, uniformData);
+
+      const shaderModule = device.createShaderModule({ code });
+      const info = await shaderModule.getCompilationInfo?.();
+      const firstErr = info?.messages?.find((m) => m.type === "error");
+      if (firstErr) {
+        throw new Error("WGSL compilation error (line " + firstErr.lineNum + "): " + firstErr.message);
+      }
+      const pipeline = device.createComputePipeline({
+        layout: "auto",
+        compute: { module: shaderModule, entryPoint: "main" },
+      });
+      const bindGroup = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: inputBuf } },
+          { binding: 1, resource: { buffer: outputBuf } },
+          { binding: 2, resource: { buffer: uniformBuf } },
+        ],
+      });
+
+      const workgroups = Math.ceil(arr.length / 64);
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, bindGroup);
+      pass.dispatchWorkgroups(workgroups);
+      pass.end();
+      encoder.copyBufferToBuffer(outputBuf, 0, readBuf, 0, byteLength);
+      device.queue.submit([encoder.finish()]);
+
+      await readBuf.mapAsync(GPUMapMode.READ);
+      const copy = new Float32Array(readBuf.getMappedRange().slice(0));
+      readBuf.unmap();
+      const latencyMs = Math.max(0.1, Number(((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0).toFixed(2)));
       return {
-        result: { vector: vec, dimensions: vec.length, modelId: HF_ID, device: activeDevice, latencyMs: elapsed, simulated: true },
-        elapsed,
+        output: Array.from(copy).map((v) => Number(v.toFixed(6))),
+        workgroups,
+        latencyMs,
+        device: "webgpu",
+        paramFloat: Number(paramFloat.toFixed(6)),
+        wgslLines: code.split(/\\r?\\n/).length,
+      };
+    } finally {
+      device.destroy?.();
+    }
+  }
+
+  async function inspectOnnxGraph() {
+    const metaRes = await fetch("https://huggingface.co/api/models/" + HF_ID, {
+      headers: { accept: "application/json" },
+    });
+    if (!metaRes.ok) {
+      throw new Error("Failed to fetch Hugging Face repo metadata (HTTP " + metaRes.status + ")");
+    }
+    const meta = await metaRes.json();
+    const onnxFiles = (Array.isArray(meta?.siblings) ? meta.siblings : [])
+      .map((s) => String(s?.rfilename || ""))
+      .filter((f) => /\\.onnx$/i.test(f));
+    if (!onnxFiles.length) {
+      throw new Error("No .onnx files found in " + HF_ID + ". Choose an ONNX/Transformers.js repo or use HF Inference Router.");
+    }
+    const preferred =
+      onnxFiles.find((f) => /model_quantized\\.onnx$/i.test(f)) ||
+      onnxFiles.find((f) => /model_q4f16\\.onnx$/i.test(f)) ||
+      onnxFiles.find((f) => /model\\.onnx$/i.test(f)) ||
+      onnxFiles[0];
+    const onnxUrl = "https://huggingface.co/" + HF_ID + "/resolve/main/" + preferred;
+
+    const ort = await import(ORT_WEB_URL);
+    const hasWebGpu = typeof navigator !== "undefined" && Boolean(navigator.gpu?.requestAdapter);
+    const executionProviders = hasWebGpu ? ["webgpu", "wasm"] : ["wasm"];
+    const adapter = hasWebGpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
+    const adapterInfo = adapter?.info
+      ? { vendor: adapter.info.vendor || "", architecture: adapter.info.architecture || "", device: adapter.info.device || "" }
+      : null;
+
+    const session = await ort.InferenceSession.create(onnxUrl, { executionProviders });
+    try {
+      return {
+        modelId: HF_ID,
+        onnxFile: preferred,
+        onnxUrl,
+        availableOnnxFiles: onnxFiles.slice(0, 12),
+        inputNames: Array.from(session.inputNames || []),
+        outputNames: Array.from(session.outputNames || []),
+        executionProvider: executionProviders[0],
+        adapterInfo,
+      };
+    } finally {
+      await session.release?.();
+    }
+  }
+
+  function normalizeTaskOutput(raw, arg1, arg2, elapsed, activeDevice) {
+    if (TASK === "feature-extraction" || TASK === "sentence-similarity") {
+      const vec = toFlatNumberArray(raw);
+      return {
+        vector: vec.map((v) => Number(v.toFixed(6))),
+        dimensions: vec.length,
+        modelId: HF_ID,
+        device: activeDevice,
+        latencyMs: elapsed,
       };
     }
     if (TASK === "automatic-speech-recognition") {
       return {
-        result: {
-          text: "Browser Web API prototype transcribed cleanly from local weights.",
-          chunks: [
-            { text: "Browser", timestamp: [0.0, 0.42] },
-            { text: "Web API", timestamp: [0.42, 0.91] },
-            { text: "prototype", timestamp: [0.91, 1.45] },
-          ],
-          modelId: HF_ID,
-          device: activeDevice,
-          durationMs: elapsed,
-          simulated: true,
-        },
-        elapsed,
+        text: typeof raw?.text === "string" ? raw.text : String(raw || ""),
+        chunks: Array.isArray(raw?.chunks) ? raw.chunks : [],
+        modelId: HF_ID,
+        device: activeDevice,
+        durationMs: elapsed,
       };
     }
     if (TASK === "text-to-speech") {
-      const samples = new Float32Array(2400);
+      const audio = raw?.audio ? toFlatNumberArray(raw.audio) : [];
+      const sampleRate = Number(raw?.sampling_rate || raw?.sampleRate || 24000);
       return {
-        result: {
-          voice: arg2?.voice || "af_heart",
-          sampleRate: 24000,
-          sampleCount: samples.length,
-          durationSeconds: 0.1,
-          modelId: HF_ID,
-          device: activeDevice,
-          simulated: true,
-        },
-        elapsed,
+        voice: (arg2 && arg2.voice) || "default",
+        sampleRate,
+        sampleCount: audio.length,
+        durationSeconds: sampleRate > 0 ? Number((audio.length / sampleRate).toFixed(3)) : 0,
+        audio,
+        modelId: HF_ID,
+        device: activeDevice,
+        latencyMs: elapsed,
       };
     }
-    if (TASK === "object-detection") {
+    if (TASK === "object-detection" || TASK === "image-segmentation") {
+      const detections = Array.isArray(raw) ? raw : Array.isArray(raw?.detections) ? raw.detections : [];
       return {
-        result: {
-          detections: [
-            { label: "laptop", score: 0.94, box: { xmin: 42, ymin: 80, xmax: 320, ymax: 260 } },
-            { label: "coffee cup", score: 0.86, box: { xmin: 340, ymin: 150, xmax: 410, ymax: 235 } },
-          ],
-          count: 2,
-          modelId: HF_ID,
-          device: activeDevice,
-          latencyMs: elapsed,
-          simulated: true,
-        },
-        elapsed,
+        detections,
+        count: detections.length,
+        modelId: HF_ID,
+        device: activeDevice,
+        latencyMs: elapsed,
       };
     }
     if (TASK === "text-classification" || TASK === "zero-shot-classification") {
-      const lower = String(arg1 || "").toLowerCase();
-      const neg = /\b(fail|error|bad|slow|broken)\b/.test(lower);
-      const label = neg ? "NEGATIVE" : "POSITIVE";
-      const score = neg ? 0.91 : 0.96;
+      const rows = Array.isArray(raw) ? (Array.isArray(raw[0]) ? raw[0] : raw) : [];
+      const top = rows[0] || { label: "unknown", score: 0 };
       return {
-        result: {
-          label,
-          score,
-          scores: [
-            { label, score },
-            { label: neg ? "POSITIVE" : "NEGATIVE", score: Number((1 - score).toFixed(2)) },
-          ],
-          modelId: HF_ID,
-          latencyMs: elapsed,
-          simulated: true,
-        },
-        elapsed,
+        label: String(top.label || "unknown"),
+        score: Number(top.score || 0),
+        scores: rows,
+        modelId: HF_ID,
+        device: activeDevice,
+        latencyMs: elapsed,
       };
     }
     if (TASK === "translation") {
-      const tgt = arg2?.tgtLang || "fr";
+      const first = Array.isArray(raw) ? raw[0] : raw;
       return {
-        result: {
-          translatedText: "[" + tgt + "] " + String(arg1 || ""),
-          sourceLanguage: arg2?.srcLang || "en",
-          targetLanguage: tgt,
-          modelId: HF_ID,
-          latencyMs: elapsed,
-          simulated: true,
-        },
-        elapsed,
+        translatedText: String(first?.translation_text || first?.generated_text || first || ""),
+        sourceLanguage: (arg2 && arg2.srcLang) || "auto",
+        targetLanguage: (arg2 && arg2.tgtLang) || "en",
+        modelId: HF_ID,
+        device: activeDevice,
+        latencyMs: elapsed,
       };
     }
-    if (TASK === "image-text-to-text" || TASK === "image-to-text") {
+    if (TASK === "image-text-to-text" || TASK === "image-to-text" || TASK === "any-to-any") {
+      const first = Array.isArray(raw) ? raw[0] : raw;
+      const text = typeof first === "string"
+        ? first
+        : String(first?.generated_text || first?.text || first?.choices?.[0]?.message?.content || JSON.stringify(raw));
       return {
-        result: {
-          text: "Observed structured UI layout containing header controls, input bar, and tabular metrics.",
-          prompt: String(arg2 || "Describe this image."),
-          modelId: HF_ID,
-          device: activeDevice,
-          latencyMs: elapsed,
-          simulated: true,
-        },
-        elapsed,
+        text,
+        prompt: String(arg2 || "Describe this image."),
+        modelId: HF_ID,
+        device: activeDevice,
+        latencyMs: elapsed,
       };
     }
     if (TASK === "zero-shot-image-classification" || TASK === "image-classification") {
-      const labels = Array.isArray(arg2) && arg2.length ? arg2 : ["diagram", "document", "interface"];
+      const rows = Array.isArray(raw) ? raw : [];
       return {
-        result: {
-          topLabel: String(labels[0]),
-          predictions: labels.map((l, i) => ({ label: String(l), score: Number(Math.max(0.05, 0.85 - i * 0.25).toFixed(2)) })),
-          modelId: HF_ID,
-          latencyMs: elapsed,
-          simulated: true,
-        },
-        elapsed,
+        topLabel: String(rows[0]?.label || "unknown"),
+        predictions: rows,
+        modelId: HF_ID,
+        device: activeDevice,
+        latencyMs: elapsed,
       };
     }
     if (TASK === "depth-estimation") {
-      return {
-        result: {
-          width: 518,
-          height: 392,
-          minDepth: 0.14,
-          maxDepth: 12.8,
-          modelId: HF_ID,
-          latencyMs: elapsed,
-          simulated: true,
-        },
-        elapsed,
-      };
+      const depth = raw?.depth || raw?.predicted_depth || raw;
+      const width = Number(depth?.width || 0);
+      const height = Number(depth?.height || 0);
+      const vals = depth?.data ? toFlatNumberArray(depth.data) : [];
+      let minDepth = 0;
+      let maxDepth = 0;
+      if (vals.length) {
+        minDepth = Infinity;
+        maxDepth = -Infinity;
+        for (let i = 0; i < vals.length; i += 1) {
+          if (vals[i] < minDepth) minDepth = vals[i];
+          if (vals[i] > maxDepth) maxDepth = vals[i];
+        }
+      }
+      return { width, height, minDepth, maxDepth, modelId: HF_ID, device: activeDevice, latencyMs: elapsed };
     }
-    const textOut = "Client-side inference output for: " + String(arg1 || "").slice(0, 120);
+    const first = Array.isArray(raw) ? raw[0] : raw;
+    let output = "";
+    if (typeof first === "string") output = first;
+    else if (first?.choices?.[0]?.message?.content) output = String(first.choices[0].message.content);
+    else if (typeof first?.generated_text === "string") output = first.generated_text;
+    else if (Array.isArray(first?.generated_text)) {
+      const last = first.generated_text[first.generated_text.length - 1];
+      output = typeof last === "string" ? last : String(last?.content || JSON.stringify(last));
+    } else if (first?.summary_text) output = String(first.summary_text);
+    else output = JSON.stringify(raw);
+    const tokensGenerated = Math.max(1, output.trim().split(/\\s+/).filter(Boolean).length);
     return {
-      result: {
-        output: textOut,
-        tokensGenerated: Math.max(8, textOut.split(/\s+/).length),
-        tokensPerSecond: 42.5,
-        modelId: HF_ID,
-        device: activeDevice,
-        simulated: true,
-      },
-      elapsed,
+      output,
+      tokensGenerated,
+      tokensPerSecond: elapsed > 0 ? Number(((tokensGenerated / elapsed) * 1000).toFixed(2)) : 0,
+      modelId: HF_ID,
+      device: activeDevice,
+      latencyMs: elapsed,
     };
+  }
+
+  async function runInference(arg1, arg2, opts = {}) {
+    assertNotAborted(opts);
+    const t0 = typeof performance !== "undefined" && performance?.now ? performance.now() : Date.now();
+
+    if (RUNTIME_MODE === "hf-inference") {
+      const params = { ...(arg2 && typeof arg2 === "object" && !Array.isArray(arg2) ? arg2 : {}) };
+      delete params.signal;
+      if (TASK === "zero-shot-image-classification" && Array.isArray(arg2)) {
+        params.candidate_labels = arg2;
+      }
+      if (TASK === "translation") {
+        if (params.srcLang) { params.src_lang = params.srcLang; delete params.srcLang; }
+        if (params.tgtLang) { params.tgt_lang = params.tgtLang; delete params.tgtLang; }
+      }
+      const res = await fetch("/api/hf-models/infer", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ modelId: HF_ID, task: TASK, inputs: arg1, parameters: params }),
+        ...(opts.signal ? { signal: opts.signal } : {}),
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: "Invalid JSON response" }));
+      if (!res.ok || !data.ok) {
+        const err = new Error(data.error || "HF Inference Router returned HTTP " + res.status);
+        err.code = data.code || "HfInferenceError";
+        throw err;
+      }
+      const elapsed = Math.max(1, Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0));
+      return normalizeTaskOutput(data.raw, arg1, arg2, elapsed, "hf-inference");
+    }
+
+    const pipe = await ensureTransformersPipeline(opts);
+    let raw;
+    if (TASK === "feature-extraction" || TASK === "sentence-similarity") {
+      raw = await pipe(arg1, { pooling: "mean", normalize: RUNTIME_MODE !== "webgpu-kernel" });
+    } else if (TASK === "zero-shot-image-classification") {
+      raw = await pipe(arg1, arg2);
+    } else if (TASK === "image-text-to-text" || TASK === "image-to-text" || TASK === "any-to-any") {
+      raw = await pipe(arg1, arg2 || "Describe this image.");
+    } else if (TASK === "text-generation") {
+      const genOpts = { max_new_tokens: 128, ...(arg2 && typeof arg2 === "object" ? arg2 : {}) };
+      raw = await pipe(arg1, genOpts);
+    } else if (TASK === "translation") {
+      const trOpts = {};
+      if (arg2?.srcLang) trOpts.src_lang = arg2.srcLang;
+      if (arg2?.tgtLang) trOpts.tgt_lang = arg2.tgtLang;
+      raw = await pipe(arg1, Object.keys(trOpts).length ? trOpts : undefined);
+    } else {
+      raw = await pipe(arg1, arg2 && typeof arg2 === "object" ? arg2 : undefined);
+    }
+
+    let elapsed = Math.max(1, Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0));
+    let normalized = normalizeTaskOutput(raw, arg1, arg2, elapsed, loadedDevice);
+
+    if (RUNTIME_MODE === "webgpu-kernel" && (TASK === "feature-extraction" || TASK === "sentence-similarity") && normalized.vector?.length) {
+      if (typeof navigator !== "undefined" && navigator.gpu?.requestAdapter) {
+        const kOut = await runWebGpuKernel(opts.wgslCode || DEFAULT_WGSL_KERNEL, normalized.vector, opts);
+        normalized = {
+          ...normalized,
+          vector: kOut.output,
+          device: "webgpu-kernel",
+          kernel: { workgroups: kOut.workgroups, latencyMs: kOut.latencyMs, wgslLines: kOut.wgslLines },
+        };
+      }
+    }
+    return normalized;
   }
 
   const primaryMethod = ${JSON.stringify(contractSpec.sampleMethod)};
@@ -892,12 +1621,13 @@ function buildHfBrowserShim({ modelMeta, mount, runtimeMode, contractSpec, idl }
     get task() { return TASK; },
     get runtimeMode() { return RUNTIME_MODE; },
     get status() { return currentStatus; },
+    ${runtimeMode === "webgpu-kernel" ? "get defaultWgslKernel() { return DEFAULT_WGSL_KERNEL; }," : ""}
     addEventListener(type, listener, opts) { et.addEventListener(type, listener, opts); },
     removeEventListener(type, listener, opts) { et.removeEventListener(type, listener, opts); },
     dispatchEvent(ev) { return et.dispatchEvent(ev); },
     async availability(options = {}) {
       assertNotAborted(options);
-      if (RUNTIME_MODE === "simulated") return "available";
+      if (RUNTIME_MODE === "hf-inference") return "available";
       return currentStatus;
     },
     async capabilities() {
@@ -909,13 +1639,14 @@ function buildHfBrowserShim({ modelMeta, mount, runtimeMode, contractSpec, idl }
         preferredBackend: PREFERRED_BACKEND,
         activeDevice: dev,
         dtype: DEFAULT_DTYPE,
+        webgpuSupported: typeof navigator !== "undefined" && Boolean(navigator.gpu?.requestAdapter),
         specHash: ${JSON.stringify(specHash)},
       };
     },
     async create(options = {}) {
       assertNotAborted(options);
-      if (RUNTIME_MODE === "transformers-js") {
-        await ensureTransformersPipeline(options).catch(() => {});
+      if (RUNTIME_MODE !== "hf-inference") {
+        await ensureTransformersPipeline(options);
       }
       let destroyed = false;
       const session = {
@@ -944,15 +1675,13 @@ function buildHfBrowserShim({ modelMeta, mount, runtimeMode, contractSpec, idl }
   };
 
   api[primaryMethod] = async (a, b) => {
-    const out = await runInference(a, b, (b && typeof b === "object" && !Array.isArray(b)) ? b : {});
-    if (out.raw !== undefined) {
-      return { raw: out.raw, modelId: HF_ID, device: out.activeDevice, latencyMs: out.elapsed, simulated: out.simulated };
-    }
-    return out.result;
+    const opts = (b && typeof b === "object" && !Array.isArray(b)) ? b : {};
+    return await runInference(a, b, opts);
   };
   if (${JSON.stringify(contract.methods.some((m) => m.name === "cosineSimilarity"))}) {
     api.cosineSimilarity = cosineSimilarity;
   }
+  ${runtimeMode === "webgpu-kernel" ? "api.inspectOnnxGraph = inspectOnnxGraph;\n  api.runKernel = runWebGpuKernel;" : ""}
 
   const segments = MOUNT_PATH.split(".");
   let root = segments[0] === "window" ? globalThis : navigator;
@@ -970,7 +1699,7 @@ function buildHfBrowserShim({ modelMeta, mount, runtimeMode, contractSpec, idl }
 
 export async function designWebApiForHfModel({
   modelMeta,
-  runtimeMode = "simulated",
+  runtimeMode = "transformers-js",
   customGoal = "",
   mountOverride = "",
   llmOptions = {},
@@ -979,7 +1708,7 @@ export async function designWebApiForHfModel({
   if (!modelMeta || typeof modelMeta !== "object" || !modelMeta.hfId) {
     throw makeCodedError(TypeError, "InvalidModelMeta", "designWebApiForHfModel requires inspected model metadata with hfId");
   }
-  const cleanMode = runtimeMode === "transformers-js" ? "transformers-js" : "simulated";
+  const cleanMode = HF_RUNTIME_MODES.includes(runtimeMode) ? runtimeMode : "transformers-js";
   const contractSpec = taskContractSpec(modelMeta.task);
   const mount = String(mountOverride || "").trim() || modelMeta.suggestedMount || contractSpec.defaultMount;
   const slug = String(modelMeta.slug || modelMeta.hfId.split("/")[1] || "hf-model")
@@ -992,9 +1721,11 @@ export async function designWebApiForHfModel({
   let idl = buildHfWebIdl({ modelMeta, mount, runtimeMode: cleanMode, contractSpec });
   let notes = [
     `WebIDL capability interface backed by Hugging Face model '${modelMeta.hfId}' (task=${modelMeta.task}, preferredBackend=${modelMeta.backend}, dtype=${modelMeta.dtype}).`,
-    cleanMode === "transformers-js"
-      ? `Runtime mode 'transformers-js' loads @huggingface/transformers@3.7.5 (WebGPU when adapter available, WASM fallback).`
-      : `Runtime mode 'simulated' runs deterministic client-side mock inference immediately with zero external model download.`,
+    cleanMode === "webgpu-kernel"
+      ? `Runtime mode 'webgpu-kernel' loads real ONNX weights via onnxruntime-web / Transformers.js and exposes editable WGSL compute shaders via runKernel() and inspectOnnxGraph().`
+      : cleanMode === "hf-inference"
+        ? `Runtime mode 'hf-inference' calls Hugging Face Inference Router directly through /api/hf-models/infer (uses server HF_TOKEN when configured).`
+        : `Runtime mode 'transformers-js' loads real ONNX weights directly in Chrome via @huggingface/transformers@3.7.5 (WebGPU when adapter available, WASM fallback).`,
     customGoal ? `Custom goal: ${String(customGoal).trim()}` : "",
   ]
     .filter(Boolean)
@@ -1061,6 +1792,7 @@ export async function designWebApiForHfModel({
       notes,
       sampleTest,
       shimCode,
+      defaultWgslKernel: cleanMode === "webgpu-kernel" ? defaultWgslKernelForTask(modelMeta.task) : null,
     },
   };
 }

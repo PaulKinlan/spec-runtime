@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Hugging Face Model -> Web API Studio — spec-runtime</title>
+  <title>HF Model Studio — spec-runtime</title>
   <link rel="stylesheet" href="/shared.css">
 </head>
 <body data-page="/hf-api-studio.html">
@@ -12,145 +12,274 @@
     <div class="wb-body">
       <header class="wb-topbar" id="wb-topbar"></header>
       <div class="wb-stage">
-        <main class="wb-main wb-main-wide">
-          <h1>Hugging Face Model -&gt; Proposed Web API Studio
-            <button type="button" class="wb-help-btn" popovertarget="help-hf-studio" aria-label="How HF Model to Web API works">?</button>
-          </h1>
-          <div id="help-hf-studio" popover="auto" class="wb-help-popover">
-            <h4>How Models Map to Proposed Web APIs</h4>
-            <p>Each model task maps to a typed W3C-style WebIDL capability (such as <code>navigator.ai.embedder</code>) running purely in Chrome via WebGPU/WASM (<code>transport="pure-js"</code>) or simulated mode.</p>
-            <p><a href="/docs.html#hf-ai" data-wb-nav="true">Read HF AI API docs -&gt;</a></p>
-          </div>
-          <p class="lead">Pick a <a href="https://webai.show/" target="_blank" rel="noopener">webai.show</a> model or paste a Hugging Face repo ID to generate a typed WebIDL API, verify its shim, and test it live.</p>
-
-          <section class="ide-gen-bar" aria-label="Hugging Face model selector and search">
-            <div class="studio-section-head">
-              <h2 class="studio-section-title">1. Pick or Inspect a Hugging Face Model</h2>
-              <span class="badge" id="hf-catalog-badge">Loading catalog...</span>
+        <main class="wb-main wb-main-ide hf-studio-main">
+          <!-- Compact Single-Row Studio Toolbar -->
+          <section class="hf-topbar-card" aria-label="Hugging Face Model Studio controls">
+            <div class="hf-topbar-left">
+              <h1 class="hf-studio-title">HF Model Studio</h1>
+              <button type="button" class="wb-help-btn" popovertarget="help-hf-studio" aria-label="How HF Model Studio works">?</button>
+              <span class="badge" id="hf-catalog-badge">Loading...</span>
             </div>
 
-            <div class="hero-idea-row">
-              <input type="text" id="hf-model-input" placeholder="owner/model or https://huggingface.co/owner/model (e.g. Xenova/all-MiniLM-L6-v2)" value="Xenova/all-MiniLM-L6-v2" aria-label="Hugging Face model ID or URL">
-              <button type="button" class="primary" id="btn-hf-inspect">Inspect Model</button>
+            <div class="hf-topbar-right">
+              <label class="hf-runtime-field" for="hf-runtime-mode">
+                <span class="sr-only">Model Execution Runtime</span>
+                <select id="hf-runtime-mode" aria-label="Execution Runtime">
+                  <button type="button"><selectedcontent></selectedcontent></button>
+                  <option value="transformers-js" selected aria-label="In-Browser Transformers.js — WebGPU or WASM execution directly in Chrome">
+                    <span class="wb-opt-body">
+                      <span class="wb-opt-main"><span class="wb-opt-title">In-Browser Transformers.js</span><span class="wb-opt-tag wb-opt-tag-ok">WebGPU / WASM</span></span>
+                      <span class="wb-opt-sep" aria-hidden="true"> — </span>
+                      <span class="wb-opt-desc">Downloads &amp; runs real ONNX weights directly in Chrome</span>
+                    </span>
+                  </option>
+                  <option value="webgpu-kernel" aria-label="WebGPU WGSL + ONNX Kernel — custom GPU compute shader with onnxruntime-web">
+                    <span class="wb-opt-body">
+                      <span class="wb-opt-main"><span class="wb-opt-title">WebGPU WGSL + ONNX Kernel</span><span class="wb-opt-tag">Custom GPU</span></span>
+                      <span class="wb-opt-sep" aria-hidden="true"> — </span>
+                      <span class="wb-opt-desc">Direct onnxruntime-web session + editable WGSL compute shader</span>
+                    </span>
+                  </option>
+                  <option value="hf-inference" aria-label="HF Inference Router — direct Hugging Face Hub cloud inference via local server proxy">
+                    <span class="wb-opt-body">
+                      <span class="wb-opt-main"><span class="wb-opt-title">HF Inference Router</span><span class="wb-opt-tag">Cloud API</span></span>
+                      <span class="wb-opt-sep" aria-hidden="true"> — </span>
+                      <span class="wb-opt-desc">Calls Hugging Face Hub directly via /api/hf-models/infer</span>
+                    </span>
+                  </option>
+                </select>
+              </label>
+              <button type="button" class="primary hf-build-primary" id="btn-hf-design">Build &amp; Run API</button>
             </div>
-
-            <div class="row" style="margin:0">
-              <input type="search" id="hf-search-input" placeholder="Search models by name, task, or HF repo (e.g. whisper, clip, kokoro, depth)..." aria-label="Search Hugging Face catalog" style="flex:1 1 16rem;min-width:0">
-              <select id="hf-task-filter" aria-label="Filter by pipeline task">
-                <option value="">All tasks</option>
-                <option value="text-generation">text-generation</option>
-                <option value="automatic-speech-recognition">automatic-speech-recognition</option>
-                <option value="text-to-speech">text-to-speech</option>
-                <option value="feature-extraction">feature-extraction (embeddings)</option>
-                <option value="text-classification">text-classification</option>
-                <option value="translation">translation</option>
-                <option value="object-detection">object-detection</option>
-                <option value="image-text-to-text">image-text-to-text (VLM)</option>
-                <option value="zero-shot-image-classification">zero-shot-image-classification</option>
-                <option value="depth-estimation">depth-estimation</option>
-              </select>
-            </div>
-
-            <div class="studio-template-strip" id="hf-curated-chips">
-              <span class="muted">Quick blueprints:</span>
-            </div>
-            <div class="hf-model-grid" id="hf-results-grid"><p class="muted" style="margin:0.5rem">Loading Web-AI model catalog...</p></div>
           </section>
 
-          <div id="hf-workspace-anchor" class="hf-workspace-anchor">
-            <div id="hf-build-progress" class="hf-build-progress" role="status" aria-live="polite" hidden>
-              <div class="hf-progress-head">
-                <strong id="hf-progress-msg">Ready</strong>
-                <span id="hf-progress-timer" class="muted hf-progress-timer"></span>
-              </div>
-              <div class="hf-progress-steps" aria-label="API synthesis stages">
-                <span id="hf-step-1" class="hf-step-pill">1. WebIDL &amp; Shim</span>
-                <span id="hf-step-2" class="hf-step-pill">2. Mount &amp; Verify</span>
-                <span id="hf-step-3" class="hf-step-pill">3. Live Demo</span>
-              </div>
-              <div class="hf-progress-track" aria-hidden="true">
-                <div class="hf-progress-fill"></div>
-              </div>
-            </div>
+          <div id="help-hf-studio" popover="auto" class="wb-help-popover">
+            <h4>Direct Hugging Face Model Execution</h4>
+            <p>Every model maps to a real typed WebIDL API (e.g. <code>navigator.ai.embedder</code>) with zero fake/simulated outputs:</p>
+            <ul>
+              <li><strong>In-Browser Transformers.js:</strong> Downloads ONNX weights and runs on WebGPU or WASM inside Chrome.</li>
+              <li><strong>WebGPU WGSL + ONNX Kernel:</strong> Inspects ONNX graphs via <code>onnxruntime-web</code> and executes editable WGSL compute shaders on your GPU.</li>
+              <li><strong>HF Inference Router:</strong> Proxies directly to <code>router.huggingface.co</code> via the local server (set <code>HF_TOKEN</code> for gated/higher-quota models).</li>
+            </ul>
+            <p><a href="/docs.html#hf-ai" data-wb-nav="true">Read HF AI API docs -&gt;</a></p>
+          </div>
 
-            <div class="ide-grid" id="hf-workspace-grid">
-              <!-- Left Pane: Inspected Model Metadata & Design Controls -->
-              <section class="ide-pane" id="hf-pane-design">
-                <div class="studio-section-head">
-                  <h2 class="studio-section-title">2. Inspected Model &amp; API Design Controls</h2>
-                  <span class="badge" id="hf-design-status">Select or inspect a model</span>
+          <!-- 2-Pane Master-Detail Studio Workspace -->
+          <div class="hf-studio-workspace">
+            <!-- Left Rail: Model Finder -->
+            <section class="studio-ide-pane hf-finder-pane" aria-label="Search Hugging Face models">
+              <div class="hf-finder-head">
+                <search>
+                  <form id="hf-search-form" class="hf-search-form" action="/api/hf-models" method="GET">
+                    <div class="hf-search-bar">
+                      <label for="hf-search-input" class="sr-only">Search Hugging Face Hub or paste a repo ID or URL</label>
+                      <svg class="hf-search-icon" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="9" cy="9" r="6"></circle>
+                        <path d="M13.5 13.5L17.5 17.5"></path>
+                      </svg>
+                      <input
+                        type="search"
+                        id="hf-search-input"
+                        name="q"
+                        class="hf-search-input"
+                        placeholder="Search models or paste owner/model... (/)"
+                        autocomplete="off"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        enterkeyhint="search"
+                      >
+                      <button type="button" id="btn-hf-clear-search" class="hf-clear-btn" aria-label="Clear search" hidden>Clear</button>
+                    </div>
+
+                    <div id="hf-direct-repo-bar" class="hf-direct-repo-bar" role="status" aria-live="polite" hidden>
+                      <code id="hf-direct-repo-id" class="hf-direct-repo-code"></code>
+                      <div class="studio-actions">
+                        <button type="button" class="wb-btn-sm" id="btn-hf-direct-inspect">Inspect</button>
+                        <button type="button" class="primary wb-btn-sm" id="btn-hf-direct-build">Build</button>
+                      </div>
+                    </div>
+
+                    <div class="hf-scope-row">
+                      <div class="hf-scope-tabs" role="group" aria-label="Model source">
+                        <button type="button" class="hf-scope-btn" data-source="transformers-js" aria-pressed="true">Browser</button>
+                        <button type="button" class="hf-scope-btn" data-source="onnx" aria-pressed="false">ONNX</button>
+                        <button type="button" class="hf-scope-btn" data-source="hub" aria-pressed="false">All Hub</button>
+                        <button type="button" class="hf-scope-btn" data-source="curated" aria-pressed="false">Curated</button>
+                      </div>
+                      <div class="hf-view-toggle" role="group" aria-label="Results view">
+                        <button type="button" id="btn-hf-view-list" class="hf-view-btn" aria-pressed="true">List</button>
+                        <button type="button" id="btn-hf-view-table" class="hf-view-btn" aria-pressed="false">Table</button>
+                      </div>
+                    </div>
+
+                    <div class="hf-compact-filters">
+                      <select id="hf-task-filter" name="task" aria-label="Filter by task">
+                        <option value="">All tasks</option>
+                        <option value="text-generation">Text / LLM</option>
+                        <option value="feature-extraction">Embeddings</option>
+                        <option value="automatic-speech-recognition">Speech (ASR)</option>
+                        <option value="text-to-speech">Text-to-Speech</option>
+                        <option value="image-text-to-text">Vision-Language</option>
+                        <option value="object-detection">Object Detection</option>
+                        <option value="zero-shot-image-classification">Image Classification</option>
+                        <option value="depth-estimation">Depth Estimation</option>
+                        <option value="text-classification">Classification</option>
+                        <option value="translation">Translation</option>
+                        <option value="image-segmentation">Segmentation</option>
+                      </select>
+
+                      <select id="hf-sort-select" name="sort" aria-label="Sort models">
+                        <option value="downloads">Downloads</option>
+                        <option value="trending">Trending</option>
+                        <option value="likes">Likes</option>
+                        <option value="recent">Recent</option>
+                      </select>
+                    </div>
+                  </form>
+                </search>
+
+                <div class="hf-results-meta">
+                  <span id="hf-results-summary" class="muted hf-results-summary" role="status" aria-live="polite">Loading models...</span>
+                  <div class="hf-results-meta-right">
+                    <button type="button" id="btn-hf-retry-hub" class="wb-btn-sm" hidden>Retry</button>
+                    <button type="button" id="btn-hf-reset-filters" class="wb-btn-sm" hidden>Reset</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="hf-model-grid" id="hf-results-grid" aria-busy="true">
+                <p class="muted" style="padding:0.75rem;margin:0">Loading Hugging Face models...</p>
+              </div>
+
+              <div id="hf-scroll-sentinel" class="hf-scroll-sentinel" hidden>
+                <span id="hf-scroll-status" class="muted"></span>
+                <button type="button" id="btn-hf-load-more" class="hf-scroll-more-btn" hidden>Load next page</button>
+              </div>
+            </section>
+
+            <!-- Right Workspace: Selected Model + Live Real Demo / WebIDL & Kernel / Details -->
+            <section class="studio-ide-pane hf-detail-pane hf-workspace-anchor" id="hf-workspace-anchor" aria-label="Selected model API workspace">
+              <div class="hf-selected-bar" id="hf-pane-design">
+                <div class="hf-selected-main">
+                  <div class="hf-selected-title-row">
+                    <strong id="hf-meta-id" class="hf-selected-repo">Select a model</strong>
+                    <a class="hf-card-ext" id="hf-meta-link" href="https://huggingface.co/models" target="_blank" rel="noopener">HF &#8599;</a>
+                    <span class="badge" id="hf-meta-task">--</span>
+                    <span class="badge" id="hf-meta-size">--</span>
+                    <span class="hf-selected-stats muted" id="hf-meta-stats"></span>
+                  </div>
+                  <div class="hf-selected-right">
+                    <span class="badge" id="hf-design-status">Ready</span>
+                  </div>
                 </div>
 
-                <div class="os-kv-grid" id="hf-meta-grid">
-                  <div class="os-kv"><div class="os-kv-label">HF Repo</div><div class="os-kv-val" id="hf-meta-id">--</div></div>
-                  <div class="os-kv"><div class="os-kv-label">Task</div><div class="os-kv-val" id="hf-meta-task">--</div></div>
-                  <div class="os-kv"><div class="os-kv-label">Preferred Backend</div><div class="os-kv-val" id="hf-meta-backend">--</div></div>
-                  <div class="os-kv"><div class="os-kv-label">DType / Size / ONNX</div><div class="os-kv-val" id="hf-meta-size">--</div></div>
+                <details class="hf-options-details" id="hf-options-details">
+                  <summary>Options &middot; mount, custom goal &amp; manual repo</summary>
+                  <div class="hf-options-body">
+                    <label class="hf-opt-field">
+                      <span>Repo ID / URL</span>
+                      <div class="hf-inspect-row">
+                        <input type="text" id="hf-model-input" value="Xenova/all-MiniLM-L6-v2" placeholder="owner/model or https://huggingface.co/..." autocomplete="off" spellcheck="false">
+                        <button type="button" class="wb-btn-sm" id="btn-hf-inspect">Inspect</button>
+                      </div>
+                    </label>
+                    <label class="hf-opt-field">
+                      <span>Mount target</span>
+                      <input type="text" id="hf-mount-input" placeholder="navigator.ai.embedder" spellcheck="false">
+                    </label>
+                    <label class="hf-opt-field hf-opt-wide">
+                      <span>Custom API goal (optional)</span>
+                      <input type="text" id="hf-goal-input" placeholder="e.g. Add batching helper or strict AbortSignal timeout cleanup" spellcheck="false">
+                    </label>
+                  </div>
+                </details>
+              </div>
+
+              <div id="hf-build-progress" class="hf-build-progress" role="status" aria-live="polite" hidden>
+                <div class="hf-progress-head">
+                  <strong id="hf-progress-msg">Ready</strong>
+                  <span id="hf-progress-timer" class="muted hf-progress-timer"></span>
                 </div>
-                <p class="muted" id="hf-meta-blurb" style="margin:0"></p>
-
-                <div class="studio-meta-grid">
-                  <label class="studio-field">
-                    Execution Runtime
-                    <select id="hf-runtime-mode" aria-label="Execution Runtime">
-                      <button type="button"><selectedcontent></selectedcontent></button>
-                      <option value="simulated" aria-label="Simulated Instant Prototype — offline mock outputs, no model download">
-                        <span class="wb-opt-body">
-                          <span class="wb-opt-main"><span class="wb-opt-title">Simulated Instant Prototype</span><span class="wb-opt-tag wb-opt-tag-ok">Instant</span></span>
-                          <span class="wb-opt-sep" aria-hidden="true"> — </span>
-                          <span class="wb-opt-desc">Deterministic offline responses with zero model download</span>
-                        </span>
-                      </option>
-                      <option value="transformers-js" aria-label="Live @huggingface/transformers — WebGPU/WASM execution with fallback">
-                        <span class="wb-opt-body">
-                          <span class="wb-opt-main"><span class="wb-opt-title">Live @huggingface/transformers</span><span class="wb-opt-tag">WebGPU / WASM</span></span>
-                          <span class="wb-opt-sep" aria-hidden="true"> — </span>
-                          <span class="wb-opt-desc">Loads on-device ONNX weights in-browser with simulated fallback</span>
-                        </span>
-                      </option>
-                    </select>
-                  </label>
-                  <label class="studio-field">
-                    Mount Target (WebIDL global path)
-                    <input type="text" id="hf-mount-input" placeholder="navigator.ai.embedder" spellcheck="false">
-                  </label>
+                <div class="hf-progress-steps" aria-label="API synthesis stages">
+                  <span id="hf-step-1" class="hf-step-pill">1. WebIDL &amp; Kernel</span>
+                  <span id="hf-step-2" class="hf-step-pill">2. Mount &amp; Verify</span>
+                  <span id="hf-step-3" class="hf-step-pill">3. Interactive Lab</span>
                 </div>
+                <div class="hf-progress-track" aria-hidden="true">
+                  <div class="hf-progress-fill"></div>
+                </div>
+              </div>
 
-                <label class="studio-field">
-                  Optional Custom Goal / API Ergonomics Note
-                  <input type="text" id="hf-goal-input" placeholder="e.g. Add batching helper or strict AbortSignal timeout cleanup" spellcheck="false">
-                </label>
-
+              <!-- Workspace Tabs Bar -->
+              <div class="hf-workspace-tabs-bar">
+                <div class="hf-scope-tabs" role="tablist" aria-label="Workspace view">
+                  <button type="button" role="tab" class="hf-scope-btn hf-ws-tab" data-ws-tab="demo" aria-selected="true">Live Demo</button>
+                  <button type="button" role="tab" class="hf-scope-btn hf-ws-tab" data-ws-tab="code" aria-selected="false">WebIDL &amp; Kernel</button>
+                  <button type="button" role="tab" class="hf-scope-btn hf-ws-tab" data-ws-tab="details" aria-selected="false">Model Details</button>
+                </div>
                 <div class="studio-actions">
-                  <button type="button" class="primary" id="btn-hf-design">Design, Save &amp; Synthesize Web API</button>
-                  <a class="pill-link" id="hf-open-studio-link" href="/idl-studio.html" data-wb-nav="true">Open in WebIDL Studio -&gt;</a>
-                  <a class="pill-link" id="hf-open-dx-link" href="/spec-labs.html?tab=devrel" data-wb-nav="true">DX Friction Audit -&gt;</a>
+                  <button type="button" class="wb-btn-sm" id="btn-hf-rerun" disabled>Reset Demo</button>
+                  <a class="pill-link" id="hf-open-studio-link" href="/idl-studio.html" data-wb-nav="true">Studio -&gt;</a>
+                  <a class="pill-link" id="hf-open-dx-link" href="/spec-labs.html?tab=devrel" data-wb-nav="true">DX Audit -&gt;</a>
                 </div>
+              </div>
 
-                <div class="studio-section-head" style="margin-top:0.25rem">
-                  <span class="muted">Generated Proposed WebIDL</span>
-                  <button type="button" class="wb-btn-sm" id="btn-hf-copy-idl">Copy WebIDL</button>
-                </div>
-                <pre id="hf-idl-preview" class="studio-code-preview">// Click Design, Save &amp; Synthesize Web API to generate typed WebIDL for this Hugging Face model.</pre>
-              </section>
-
-              <!-- Right Pane: Live Interactive Demo Preview against Mounted HF Web API -->
-              <section class="ide-pane" id="hf-pane-demo">
-                <div class="studio-section-head">
-                  <h2 class="studio-section-title">3. Live Interactive Demo Against Designed HF Web API</h2>
-                  <button type="button" class="wb-btn-sm" id="btn-hf-rerun" disabled>Re-run Demo</button>
-                </div>
-                <div class="hf-preview-wrap">
-                  <iframe id="hf-demo-preview" class="ide-preview-frame" title="Hugging Face Web API live demo preview"></iframe>
+              <!-- Tab 1: Live Interactive Demo -->
+              <div class="hf-ws-panel" id="hf-ws-demo">
+                <div class="hf-preview-wrap" id="hf-pane-demo">
+                  <iframe id="hf-demo-preview" class="hf-preview-frame" title="Hugging Face Web API live demo preview"></iframe>
                   <div id="hf-preview-overlay" class="hf-preview-overlay" hidden>
-                    <strong id="hf-preview-overlay-title">Designing API...</strong>
+                    <strong id="hf-preview-overlay-title">Building API...</strong>
                     <span id="hf-preview-overlay-sub" class="muted"></span>
                   </div>
                 </div>
-                <div class="muted">Captured Output &amp; Calls</div>
-                <pre id="hf-demo-console" class="ide-console">Click Design, Save &amp; Synthesize Web API to mount the Hugging Face capability on navigator.ai.* and test an interactive demo immediately.</pre>
-              </section>
-            </div>
+                <details class="build-console-drawer" id="hf-console-drawer">
+                  <summary>
+                    <span>Console</span>
+                    <span class="build-console-summary-text" id="hf-console-summary">Ready</span>
+                  </summary>
+                  <pre id="hf-demo-console" class="studio-output">Click "Build &amp; Run API" to mount the real Hugging Face model interface on navigator.ai.* and test it directly.</pre>
+                </details>
+              </div>
+
+              <!-- Tab 2: Generated WebIDL & Runtime / WGSL Kernel Code -->
+              <div class="hf-ws-panel hf-ws-scroll" id="hf-ws-code" hidden>
+                <div class="hf-code-section">
+                  <div class="studio-section-head">
+                    <strong>Proposed WebIDL Contract</strong>
+                    <button type="button" class="wb-btn-sm" id="btn-hf-copy-idl">Copy WebIDL</button>
+                  </div>
+                  <pre id="hf-idl-preview" class="studio-code-preview hf-code-block">// Click "Build &amp; Run API" to generate typed WebIDL for the selected model.</pre>
+                </div>
+                <div class="hf-code-section">
+                  <div class="studio-section-head">
+                    <strong>Generated Browser Shim &amp; Runtime / WGSL Kernel</strong>
+                    <button type="button" class="wb-btn-sm" id="btn-hf-copy-shim">Copy Shim</button>
+                  </div>
+                  <pre id="hf-shim-preview" class="studio-code-preview hf-code-block">// Generated executable JS runtime will appear here after building.</pre>
+                </div>
+              </div>
+
+              <!-- Tab 3: Model Details -->
+              <div class="hf-ws-panel hf-ws-scroll" id="hf-ws-details" hidden>
+                <p id="hf-meta-blurb" class="hf-details-blurb"></p>
+                <table class="hf-details-table">
+                  <tbody id="hf-details-tbody">
+                    <tr><th scope="row">Repository</th><td id="hf-det-repo">--</td></tr>
+                    <tr><th scope="row">Author</th><td id="hf-det-author">--</td></tr>
+                    <tr><th scope="row">Pipeline Task</th><td id="hf-det-task">--</td></tr>
+                    <tr><th scope="row">Backend / DType</th><td id="hf-det-backend">--</td></tr>
+                    <tr><th scope="row">Library / Format</th><td id="hf-det-format">--</td></tr>
+                    <tr><th scope="row">Downloads / Likes</th><td id="hf-det-stats">--</td></tr>
+                    <tr><th scope="row">License / Access</th><td id="hf-det-license">--</td></tr>
+                    <tr><th scope="row">Updated</th><td id="hf-det-updated">--</td></tr>
+                    <tr><th scope="row">ONNX Files</th><td id="hf-det-onnx">--</td></tr>
+                    <tr><th scope="row">HF Router Token</th><td id="hf-det-token">Inspect to check server HF_TOKEN status</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </div>
 
           <section id="provenance-panel"></section>
@@ -164,6 +293,8 @@
     import { buildIdePreviewSrcdoc } from "/ide-runtime.js";
     import { mountProvenancePanel } from "/provenance-panel.js";
     mountProvenancePanel();
+
+    const HF_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/;
 
     function el(tag, props = {}, ...children) {
       const node = document.createElement(tag);
@@ -183,15 +314,95 @@
       return node;
     }
 
+    function formatCompact(num) {
+      if (typeof num !== "number" || !Number.isFinite(num)) return "";
+      if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(num >= 10_000_000 ? 0 : 1)}M`;
+      if (num >= 1_000) return `${(num / 1_000).toFixed(num >= 10_000 ? 0 : 1)}k`;
+      return String(Math.round(num));
+    }
+
+    function formatRelativeDate(iso) {
+      if (!iso) return "";
+      const ts = Date.parse(iso);
+      if (!Number.isFinite(ts)) return "";
+      const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))}m ago`;
+      if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+      const days = Math.floor(diffSec / 86400);
+      if (days < 30) return `${days}d ago`;
+      const months = Math.floor(days / 30);
+      if (months < 12) return `${months}mo ago`;
+      return `${Math.floor(months / 12)}y ago`;
+    }
+
+    function detectDirectHfRepo(raw) {
+      const text = String(raw || "").trim();
+      if (!text) return null;
+      if (/^https?:\/\//i.test(text)) {
+        try {
+          const url = new URL(text);
+          if (url.hostname === "huggingface.co" || url.hostname === "www.huggingface.co") {
+            const parts = url.pathname.split("/").filter(Boolean);
+            if (parts.length >= 2) {
+              const candidate = `${parts[0]}/${parts[1]}`;
+              if (HF_ID_RE.test(candidate)) return candidate;
+            }
+          }
+        } catch {}
+        return null;
+      }
+      if (HF_ID_RE.test(text) && !text.includes("..")) return text;
+      return null;
+    }
+
+    function readinessLabel(item) {
+      if (item.gated) return { text: "Gated", cls: "badge warn" };
+      if (item.transformersJsReady || item.curated) return { text: "Transformers.js", cls: "badge ok" };
+      if (item.onnxReady) return { text: "ONNX", cls: "badge ok" };
+      return { text: item.libraryName || "HF Hub", cls: "badge" };
+    }
+
     const catalogBadge = document.getElementById("hf-catalog-badge");
-    const modelInput = document.getElementById("hf-model-input");
-    const btnInspect = document.getElementById("btn-hf-inspect");
+    const runtimeModeSel = document.getElementById("hf-runtime-mode");
+    const btnDesign = document.getElementById("btn-hf-design");
+
+    const searchForm = document.getElementById("hf-search-form");
     const searchInput = document.getElementById("hf-search-input");
+    const btnClearSearch = document.getElementById("btn-hf-clear-search");
+    const directRepoBar = document.getElementById("hf-direct-repo-bar");
+    const directRepoIdEl = document.getElementById("hf-direct-repo-id");
+    const btnDirectInspect = document.getElementById("btn-hf-direct-inspect");
+    const btnDirectBuild = document.getElementById("btn-hf-direct-build");
+
+    const scopeBtns = Array.from(document.querySelectorAll(".hf-scope-btn[data-source]"));
+    const studioWorkspaceEl = document.querySelector(".hf-studio-workspace");
+    const btnViewList = document.getElementById("btn-hf-view-list");
+    const btnViewTable = document.getElementById("btn-hf-view-table");
     const taskFilter = document.getElementById("hf-task-filter");
-    const curatedChipsEl = document.getElementById("hf-curated-chips");
+    const sortSelect = document.getElementById("hf-sort-select");
+    const resultsSummaryEl = document.getElementById("hf-results-summary");
+    const btnRetryHub = document.getElementById("btn-hf-retry-hub");
+    const btnResetFilters = document.getElementById("btn-hf-reset-filters");
     const resultsGridEl = document.getElementById("hf-results-grid");
+    const scrollSentinelEl = document.getElementById("hf-scroll-sentinel");
+    const scrollStatusEl = document.getElementById("hf-scroll-status");
+    const btnLoadMore = document.getElementById("btn-hf-load-more");
 
     const workspaceAnchorEl = document.getElementById("hf-workspace-anchor");
+    const paneDesignEl = document.getElementById("hf-pane-design");
+    const paneDemoEl = document.getElementById("hf-pane-demo");
+    const metaIdEl = document.getElementById("hf-meta-id");
+    const metaLinkEl = document.getElementById("hf-meta-link");
+    const metaTaskEl = document.getElementById("hf-meta-task");
+    const metaSizeEl = document.getElementById("hf-meta-size");
+    const metaStatsEl = document.getElementById("hf-meta-stats");
+    const designStatus = document.getElementById("hf-design-status");
+
+    const modelInput = document.getElementById("hf-model-input");
+    const btnInspect = document.getElementById("btn-hf-inspect");
+    const mountInput = document.getElementById("hf-mount-input");
+    const goalInput = document.getElementById("hf-goal-input");
+
     const progressEl = document.getElementById("hf-build-progress");
     const progressMsgEl = document.getElementById("hf-progress-msg");
     const progressTimerEl = document.getElementById("hf-progress-timer");
@@ -200,63 +411,130 @@
       document.getElementById("hf-step-2"),
       document.getElementById("hf-step-3"),
     ];
-    const paneDesignEl = document.getElementById("hf-pane-design");
-    const paneDemoEl = document.getElementById("hf-pane-demo");
+
+    const wsTabs = Array.from(document.querySelectorAll(".hf-ws-tab"));
+    const wsPanels = {
+      demo: document.getElementById("hf-ws-demo"),
+      code: document.getElementById("hf-ws-code"),
+      details: document.getElementById("hf-ws-details"),
+    };
+    const btnRerun = document.getElementById("btn-hf-rerun");
+    const openStudioLink = document.getElementById("hf-open-studio-link");
+    const openDxLink = document.getElementById("hf-open-dx-link");
+
+    const demoPreviewFrame = document.getElementById("hf-demo-preview");
     const previewOverlayEl = document.getElementById("hf-preview-overlay");
     const previewOverlayTitleEl = document.getElementById("hf-preview-overlay-title");
     const previewOverlaySubEl = document.getElementById("hf-preview-overlay-sub");
-
-    const designStatus = document.getElementById("hf-design-status");
-    const metaIdEl = document.getElementById("hf-meta-id");
-    const metaTaskEl = document.getElementById("hf-meta-task");
-    const metaBackendEl = document.getElementById("hf-meta-backend");
-    const metaSizeEl = document.getElementById("hf-meta-size");
-    const metaBlurbEl = document.getElementById("hf-meta-blurb");
-    const runtimeModeSel = document.getElementById("hf-runtime-mode");
-    const mountInput = document.getElementById("hf-mount-input");
-    const goalInput = document.getElementById("hf-goal-input");
-    const btnDesign = document.getElementById("btn-hf-design");
-    const openStudioLink = document.getElementById("hf-open-studio-link");
-    const openDxLink = document.getElementById("hf-open-dx-link");
-    const btnCopyIdl = document.getElementById("btn-hf-copy-idl");
-    const idlPreviewEl = document.getElementById("hf-idl-preview");
-
-    const btnRerun = document.getElementById("btn-hf-rerun");
-    const demoPreviewFrame = document.getElementById("hf-demo-preview");
+    const consoleSummaryEl = document.getElementById("hf-console-summary");
     const demoConsoleEl = document.getElementById("hf-demo-console");
 
+    const idlPreviewEl = document.getElementById("hf-idl-preview");
+    const shimPreviewEl = document.getElementById("hf-shim-preview");
+    const btnCopyIdl = document.getElementById("btn-hf-copy-idl");
+    const btnCopyShim = document.getElementById("btn-hf-copy-shim");
+
+    const metaBlurbEl = document.getElementById("hf-meta-blurb");
+    const detRepo = document.getElementById("hf-det-repo");
+    const detAuthor = document.getElementById("hf-det-author");
+    const detTask = document.getElementById("hf-det-task");
+    const detBackend = document.getElementById("hf-det-backend");
+    const detFormat = document.getElementById("hf-det-format");
+    const detStats = document.getElementById("hf-det-stats");
+    const detLicense = document.getElementById("hf-det-license");
+    const detUpdated = document.getElementById("hf-det-updated");
+    const detOnnx = document.getElementById("hf-det-onnx");
+    const detToken = document.getElementById("hf-det-token");
+
+    const PAGE_SIZE = 30;
+    const searchState = {
+      q: "",
+      task: "",
+      source: "transformers-js",
+      sort: "downloads",
+      direction: "desc",
+      localSortKey: null,
+      view: "list",
+      explicitSource: false,
+    };
+
+    let loadedRows = [];
+    let lastMeta = { liveHub: false, mockMode: false, hasMore: false, nextCursor: null, fallbackToLocal: false, hubError: null };
+    let searchAbort = null;
+    let searchTimer = null;
+    let loadingMore = false;
+    let sentinelObserver = null;
     let currentModel = null;
     let currentDemoSpec = null;
     let demoRunSeq = 0;
     let demoLogs = [];
-    let searchTimer = null;
     let buildInFlight = false;
     let buildTimerHandle = null;
     let buildStartedMs = 0;
+
+    function setActiveTab(name) {
+      for (const tab of wsTabs) {
+        tab.setAttribute("aria-selected", String(tab.dataset.wsTab === name));
+      }
+      for (const [k, panel] of Object.entries(wsPanels)) {
+        panel.hidden = k !== name;
+      }
+    }
+
+    function setConsoleText(text) {
+      const str = String(text || "");
+      demoConsoleEl.textContent = str;
+      const firstLine = str.split(/\r?\n/).find((l) => l.trim()) || "Ready";
+      consoleSummaryEl.textContent = firstLine.slice(0, 96);
+    }
+
+    function syncFilterControls() {
+      for (const btn of scopeBtns) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.source === searchState.source));
+      }
+      const isTable = searchState.view === "table";
+      btnViewList.setAttribute("aria-pressed", String(!isTable));
+      btnViewTable.setAttribute("aria-pressed", String(isTable));
+      studioWorkspaceEl?.classList.toggle("is-table-mode", isTable);
+      resultsGridEl.classList.toggle("is-table", isTable);
+      taskFilter.value = searchState.task;
+      sortSelect.value = searchState.sort;
+      btnClearSearch.hidden = !searchInput.value.trim();
+
+      const hasFilters = Boolean(
+        searchState.q ||
+        searchState.task ||
+        searchState.sort !== "downloads" ||
+        searchState.direction !== "desc" ||
+        searchState.localSortKey ||
+        (searchState.explicitSource && searchState.source !== (lastMeta.mockMode ? "curated" : "transformers-js")),
+      );
+      btnResetFilters.hidden = !hasFilters;
+
+      const directRepo = detectDirectHfRepo(searchInput.value);
+      directRepoBar.hidden = !directRepo;
+      if (directRepo) directRepoIdEl.textContent = directRepo;
+    }
 
     function flashPane(paneEl) {
       if (!paneEl) return;
       paneEl.classList.remove("pre-flash");
       void paneEl.offsetWidth;
       paneEl.classList.add("pre-flash");
-      setTimeout(() => paneEl.classList.remove("pre-flash"), 750);
+      setTimeout(() => paneEl.classList.remove("pre-flash"), 700);
     }
 
     function scrollToWorkspace() {
       if (!workspaceAnchorEl) return;
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-      workspaceAnchorEl.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
-      flashPane(paneDesignEl);
+      workspaceAnchorEl.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
     }
 
     function setProgressState({ state = "", message = "", activeStep = 0, doneSteps = [], errStep = 0, timerText } = {}) {
-      if (!progressEl) return;
       progressEl.hidden = false;
       progressEl.className = state ? `hf-build-progress is-${state}` : "hf-build-progress";
       progressMsgEl.textContent = message;
-      if (timerText !== undefined) {
-        progressTimerEl.textContent = timerText;
-      }
+      if (timerText !== undefined) progressTimerEl.textContent = timerText;
       const doneSet = new Set(doneSteps);
       stepPills.forEach((pill, idx) => {
         if (!pill) return;
@@ -268,7 +546,6 @@
     }
 
     function setPreviewOverlay(visible, title = "", sub = "") {
-      if (!previewOverlayEl) return;
       previewOverlayEl.hidden = !visible;
       previewOverlayTitleEl.textContent = title;
       previewOverlaySubEl.textContent = sub;
@@ -279,39 +556,64 @@
       currentModel = meta;
       modelInput.value = meta.hfId;
       metaIdEl.textContent = meta.hfId;
+      metaLinkEl.href = meta.hubUrl || `https://huggingface.co/${meta.hfId}`;
       metaTaskEl.textContent = meta.task || "--";
-      metaBackendEl.textContent = meta.backend || "--";
-      const sizeStr = meta.sizeMB ? `${meta.sizeMB} MB` : "unknown size";
-      metaSizeEl.textContent = `${meta.dtype || "q8"} · ${sizeStr} · ${meta.onnxReady ? "ONNX" : "Generic"}`;
-      metaBlurbEl.textContent = meta.blurb || "";
+
+      const fmtStr = meta.transformersJsReady
+        ? "Transformers.js"
+        : meta.onnxFileCount > 0
+          ? `ONNX (${meta.onnxFileCount})`
+          : meta.onnxReady
+            ? "ONNX"
+            : meta.libraryName || "Hub";
+      metaSizeEl.textContent = meta.sizeMB ? `${fmtStr} · ${meta.sizeMB} MB` : fmtStr;
+
+      const statsParts = [];
+      if (typeof meta.downloads === "number") statsParts.push(`${formatCompact(meta.downloads)} dl`);
+      if (typeof meta.likes === "number") statsParts.push(`${formatCompact(meta.likes)} likes`);
+      metaStatsEl.textContent = statsParts.join(" · ");
+
       mountInput.value = meta.suggestedMount || "navigator.ai.model";
-      designStatus.textContent = `Selected ${meta.hfId} (${meta.sourceCatalog || "catalog"})`;
-      designStatus.className = "badge ok";
-      for (const card of resultsGridEl.querySelectorAll(".hf-model-card")) {
-        card.classList.toggle("is-selected", card.dataset.hfId === meta.hfId);
+      designStatus.textContent = "Selected";
+      designStatus.className = "badge";
+
+      metaBlurbEl.textContent = meta.blurb || `Hugging Face ${meta.task || "model"} repository.`;
+      detRepo.textContent = meta.hfId;
+      detAuthor.textContent = meta.author || (meta.hfId.includes("/") ? meta.hfId.split("/")[0] : "--");
+      detTask.textContent = meta.task || "--";
+      detBackend.textContent = `${meta.backend || "wasm"} · ${meta.dtype || "q8"}`;
+      detFormat.textContent = `${meta.libraryName || meta.runtime || "--"} (${fmtStr})`;
+      detStats.textContent = statsParts.length ? statsParts.join(" · ") : "Not loaded";
+      detLicense.textContent = `${meta.license || "unspecified"} · ${meta.gated ? "Gated" : "Public"}`;
+      detUpdated.textContent = meta.lastModified ? `${formatRelativeDate(meta.lastModified)} (${meta.lastModified.slice(0, 10)})` : "--";
+      detOnnx.textContent = Array.isArray(meta.onnxFiles) && meta.onnxFiles.length
+        ? meta.onnxFiles.join(", ")
+        : meta.onnxReady
+          ? "ONNX-tagged (inspect to list files)"
+          : "None detected";
+      if (typeof meta.hasServerHfToken === "boolean") {
+        detToken.textContent = meta.hasServerHfToken
+          ? "HF_TOKEN configured on server (ready for HF Inference Router)"
+          : "Not set (set HF_TOKEN env var for gated or quota-limited Hub inference)";
+      }
+
+      for (const node of resultsGridEl.querySelectorAll("[data-hf-id]")) {
+        node.classList.toggle("is-selected", node.dataset.hfId === meta.hfId);
       }
       if (scroll) {
         scrollToWorkspace();
-        if (!buildInFlight) {
-          setProgressState({
-            state: "",
-            message: `Selected ${meta.hfId} — ready to build ${meta.suggestedMount || "navigator.ai.model"}. Click "Design, Save & Synthesize Web API" below.`,
-            activeStep: 0,
-            doneSteps: [],
-            errStep: 0,
-            timerText: "",
-          });
-        }
+        flashPane(paneDesignEl);
       }
     }
 
-    async function inspectModelById(rawId) {
+    async function inspectModelById(rawId, { buildAfter = false, triggerBtn = null } = {}) {
       const target = String(rawId || modelInput.value || "").trim();
       if (!target) return;
-      btnInspect.disabled = true;
-      btnInspect.classList.add("btn-busy");
-      btnInspect.textContent = "Inspecting...";
-      designStatus.textContent = "Inspecting Hugging Face metadata...";
+      const activeBtn = triggerBtn || btnInspect;
+      const prevLabel = activeBtn.textContent;
+      activeBtn.disabled = true;
+      activeBtn.classList.add("btn-busy");
+      designStatus.textContent = "Inspecting...";
       designStatus.className = "badge warn";
       try {
         const res = await fetch("/api/hf-models/inspect", {
@@ -321,91 +623,447 @@
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-        setInspectedModel(data.model, { scroll: true });
+        setInspectedModel(data.model, { scroll: !buildAfter });
+        designStatus.textContent = data.model.hubFetched ? "Inspected" : "Local meta";
+        designStatus.className = "badge ok";
+        if (buildAfter) {
+          await designAndRunApi({ triggerBtn: btnDesign });
+        }
       } catch (err) {
-        designStatus.textContent = `Inspect failed: ${err.message}`;
+        designStatus.textContent = "Inspect failed";
         designStatus.className = "badge err";
+        setConsoleText(`Inspect failed for ${target}: ${err.message}`);
       } finally {
-        btnInspect.disabled = false;
-        btnInspect.classList.remove("btn-busy");
-        btnInspect.textContent = "Inspect Model";
+        activeBtn.disabled = false;
+        activeBtn.classList.remove("btn-busy");
+        activeBtn.textContent = prevLabel;
       }
     }
 
-    async function fetchCatalog() {
-      const q = searchInput.value.trim();
-      const t = taskFilter.value;
-      try {
-        const res = await fetch(`/api/hf-models?q=${encodeURIComponent(q)}&task=${encodeURIComponent(t)}&limit=12`, { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json();
-        catalogBadge.textContent = data.catalogAvailable
-          ? `webai.show catalog: ${data.catalogTotal} models`
-          : `${(data.curated || []).length} curated Web-AI blueprints`;
-        catalogBadge.className = data.catalogAvailable ? "badge ok" : "badge";
+    function renderModelRow(item) {
+      const ready = readinessLabel(item);
+      const titleText = item.name || (item.hfId.includes("/") ? item.hfId.split("/")[1] : item.hfId);
+      const author = item.author || (item.hfId.includes("/") ? item.hfId.split("/")[0] : "");
+      const dl = formatCompact(item.downloads);
+      const likes = formatCompact(item.likes);
 
-        const curated = Array.isArray(data.curated) ? data.curated : [];
-        curatedChipsEl.replaceChildren(
-          el("span", { className: "muted" }, "Quick blueprints:"),
-          ...curated.map((m) => {
-            const b = el("button", { type: "button", className: "studio-template-btn" }, `${m.task} (${m.slug})`);
-            b.addEventListener("click", () => {
-              setInspectedModel({ ...m, onnxReady: true, sourceCatalog: "curated" }, { scroll: true });
-            });
-            return b;
-          }),
-        );
-
-        const rows = Array.isArray(data.results) ? data.results : [];
-        if (!rows.length) {
-          resultsGridEl.replaceChildren(el("p", { className: "muted" }, "No catalog matches found — paste any owner/model HF ID above and click Inspect Model."));
-          return;
-        }
-
-        resultsGridEl.replaceChildren(
-          ...rows.map((item) => {
-            const card = el(
-              "div",
+      const row = el(
+        "article",
+        {
+          className: `hf-model-row${currentModel?.hfId === item.hfId ? " is-selected" : ""}`,
+          "data-hf-id": item.hfId,
+        },
+        el(
+          "div",
+          { className: "hf-row-top" },
+          el(
+            "button",
+            {
+              type: "button",
+              className: "hf-row-select",
+              "aria-label": `Select ${item.hfId}`,
+            },
+            el("span", { className: "hf-row-title" }, titleText),
+            author ? el("span", { className: "hf-row-author" }, `${author}/`) : null,
+          ),
+          dl || likes
+            ? el("span", { className: "hf-row-stats" }, [dl ? `${dl} dl` : "", likes ? `${likes} ♥` : ""].filter(Boolean).join(" · "))
+            : null,
+        ),
+        el(
+          "div",
+          { className: "hf-row-bottom" },
+          el(
+            "div",
+            { className: "hf-row-badges" },
+            el("span", { className: "badge hf-task-badge", "data-modality": item.modality || "text" }, item.task || "unknown"),
+            el("span", { className: ready.cls }, ready.text),
+          ),
+          el(
+            "div",
+            { className: "hf-row-actions" },
+            el(
+              "a",
               {
-                className: `hf-model-card${currentModel?.hfId === item.hfId ? " is-selected" : ""}`,
-                "data-hf-id": item.hfId,
+                className: "hf-card-ext",
+                href: item.hubUrl || `https://huggingface.co/${item.hfId}`,
+                target: "_blank",
+                rel: "noopener",
+                "aria-label": `Open ${item.hfId} on Hugging Face`,
               },
-              el("strong", { style: "font-size:0.86rem" }, item.name || item.hfId),
-              el("code", { style: "font-size:0.74rem;word-break:break-all" }, item.hfId),
-              el(
-                "div",
-                { className: "row", style: "margin:0;gap:4px" },
-                el("span", { className: "badge" }, item.task || "unknown"),
-                el("span", { className: "badge" }, item.backend || "wasm"),
-                item.sizeMB ? el("span", { className: "badge" }, `${item.sizeMB} MB`) : null,
-              ),
-              el("p", { className: "muted", style: "margin:0;font-size:0.78rem" }, item.blurb || ""),
-              el(
-                "div",
-                { className: "studio-actions" },
-                (() => {
-                  const selBtn = el("button", { type: "button", className: "wb-btn-sm" }, "Select");
-                  selBtn.addEventListener("click", () => setInspectedModel({ ...item, onnxReady: true, sourceCatalog: item.curated ? "curated" : "webai.show" }, { scroll: true }));
-                  return selBtn;
-                })(),
-                (() => {
-                  const goBtn = el("button", { type: "button", className: "primary wb-btn-sm hf-build-btn" }, "Select & Build API");
-                  goBtn.addEventListener("click", () => {
-                    setInspectedModel({ ...item, onnxReady: true, sourceCatalog: item.curated ? "curated" : "webai.show" }, { scroll: false });
-                    designAndRunApi({ triggerBtn: goBtn, triggerCard: card });
-                  });
-                  return goBtn;
-                })(),
-              ),
-            );
-            return card;
-          }),
-        );
+              "HF ↗",
+            ),
+            (() => {
+              const goBtn = el("button", { type: "button", className: "primary wb-btn-sm hf-build-btn" }, "Build");
+              goBtn.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                setInspectedModel(item, { scroll: false });
+                designAndRunApi({ triggerBtn: goBtn, triggerCard: row });
+              });
+              return goBtn;
+            })(),
+          ),
+        ),
+      );
 
-        if (!currentModel && curated.length) {
-          setInspectedModel({ ...curated[3] || curated[0], onnxReady: true, sourceCatalog: "curated" }, { scroll: false });
+      row.querySelector(".hf-row-select").addEventListener("click", () => {
+        setInspectedModel(item, { scroll: true });
+        if (item.sourceCatalog === "huggingface-hub") {
+          inspectModelById(item.hfId);
         }
-      } catch {}
+      });
+
+      return row;
+    }
+
+    function getDisplayRows() {
+      const rows = [...loadedRows];
+      if (!searchState.localSortKey) return rows;
+      const dir = searchState.direction === "asc" ? 1 : -1;
+      rows.sort((a, b) => {
+        if (searchState.localSortKey === "name") {
+          return String(a.name || a.hfId).localeCompare(String(b.name || b.hfId)) * dir;
+        }
+        if (searchState.localSortKey === "task") {
+          return String(a.task || "").localeCompare(String(b.task || "")) * dir;
+        }
+        return 0;
+      });
+      return rows;
+    }
+
+    function selectAndInspectRow(item) {
+      setInspectedModel(item, { scroll: searchState.view !== "table" });
+      if (item.sourceCatalog === "huggingface-hub") {
+        inspectModelById(item.hfId);
+      }
+    }
+
+    function handleTableSort(col) {
+      if (col === "name" || col === "task") {
+        if (searchState.localSortKey === col) {
+          searchState.direction = searchState.direction === "asc" ? "desc" : "asc";
+        } else {
+          searchState.localSortKey = col;
+          searchState.direction = "asc";
+        }
+        syncFilterControls();
+        renderResults(getDisplayRows());
+        return;
+      }
+      searchState.localSortKey = null;
+      if (searchState.sort === col) {
+        searchState.direction = searchState.direction === "desc" ? "asc" : "desc";
+      } else {
+        searchState.sort = col;
+        searchState.direction = "desc";
+      }
+      syncFilterControls();
+      fetchCatalog({ append: false });
+    }
+
+    function renderTableSortHeader(label, col, extraClass = "") {
+      const activeKey = searchState.localSortKey || searchState.sort;
+      const isActive = activeKey === col;
+      const ariaSort = isActive ? (searchState.direction === "asc" ? "ascending" : "descending") : "none";
+      const arrow = isActive ? (searchState.direction === "asc" ? " ▲" : " ▼") : "";
+      const btn = el("button", { type: "button", className: "hf-sort-th" }, `${label}${arrow}`);
+      btn.addEventListener("click", () => handleTableSort(col));
+      return el("th", { scope: "col", "aria-sort": ariaSort, className: extraClass || undefined }, btn);
+    }
+
+    function renderTable(rows) {
+      const tbody = el(
+        "tbody",
+        {},
+        ...rows.map((item) => {
+          const isSelected = currentModel?.hfId === item.hfId;
+          const titleText = item.name || (item.hfId.includes("/") ? item.hfId.split("/")[1] : item.hfId);
+          const author = item.author || (item.hfId.includes("/") ? item.hfId.split("/")[0] : "");
+          const tr = el(
+            "tr",
+            {
+              className: isSelected ? "is-selected" : "",
+              "data-hf-id": item.hfId,
+              title: `Click to inspect ${item.hfId}`,
+            },
+            el(
+              "td",
+              { className: "hf-tbl-model" },
+              (() => {
+                const selBtn = el(
+                  "button",
+                  {
+                    type: "button",
+                    className: "hf-tbl-select-btn",
+                    "aria-pressed": String(isSelected),
+                    "aria-label": `Select and inspect ${item.hfId}`,
+                  },
+                  el("span", { className: "hf-sel-dot", "aria-hidden": "true" }),
+                  el(
+                    "span",
+                    { className: "hf-tbl-model-text" },
+                    el("span", { className: "hf-tbl-name" }, titleText),
+                    el("span", { className: "hf-tbl-repo" }, author ? `${author}/` : item.hfId),
+                  ),
+                );
+                selBtn.addEventListener("click", (ev) => {
+                  ev.stopPropagation();
+                  selectAndInspectRow(item);
+                });
+                return selBtn;
+              })(),
+            ),
+            el(
+              "td",
+              { className: "hf-tbl-task" },
+              el("span", { className: "badge hf-task-badge", "data-modality": item.modality || "text" }, item.task || "unknown"),
+            ),
+            el("td", { className: "hf-tbl-num" }, formatCompact(item.downloads) || "--"),
+            el("td", { className: "hf-tbl-num" }, formatCompact(item.likes) || "--"),
+            el("td", { className: "hf-tbl-num hf-tbl-age" }, formatRelativeDate(item.lastModified) || (item.curated ? "Blueprint" : "--")),
+            el(
+              "td",
+              { className: "hf-tbl-actions" },
+              (() => {
+                const goBtn = el("button", { type: "button", className: "primary wb-btn-sm hf-build-btn" }, "Build");
+                goBtn.addEventListener("click", (ev) => {
+                  ev.stopPropagation();
+                  setInspectedModel(item, { scroll: false });
+                  designAndRunApi({ triggerBtn: goBtn, triggerCard: tr });
+                });
+                return goBtn;
+              })(),
+            ),
+          );
+          tr.addEventListener("click", () => selectAndInspectRow(item));
+          return tr;
+        }),
+      );
+
+      const wrap = el(
+        "div",
+        { className: "hf-table-wrap" },
+        el(
+          "table",
+          { className: "hf-model-table" },
+          el(
+            "thead",
+            {},
+            el(
+              "tr",
+              {},
+              renderTableSortHeader("Model", "name", "hf-tbl-col-model"),
+              renderTableSortHeader("Task", "task", "hf-tbl-col-task"),
+              renderTableSortHeader("Downloads", "downloads", "hf-tbl-num"),
+              renderTableSortHeader("Likes", "likes", "hf-tbl-num"),
+              renderTableSortHeader("Updated", "recent", "hf-tbl-num"),
+              el("th", { scope: "col", className: "hf-tbl-actions" }, "Action"),
+            ),
+          ),
+          tbody,
+        ),
+      );
+      wrap.addEventListener("scroll", () => {
+        if (!lastMeta.hasMore || !lastMeta.nextCursor || loadingMore) return;
+        const remaining = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight;
+        if (remaining < 180) {
+          fetchCatalog({ append: true });
+        }
+      });
+      return wrap;
+    }
+
+    function renderResults(rows) {
+      if (!rows.length) {
+        const directRepo = detectDirectHfRepo(searchInput.value);
+        resultsGridEl.replaceChildren(
+          el(
+            "div",
+            { className: "hf-empty-state" },
+            el("strong", {}, "No models matched."),
+            el(
+              "p",
+              { className: "muted" },
+              directRepo
+                ? `Click "Inspect" above to load ${directRepo} directly from Hugging Face Hub.`
+                : "Try broadening your query or switching source to All Hub.",
+            ),
+            searchState.source !== "hub"
+              ? (() => {
+                  const b = el("button", { type: "button", className: "primary wb-btn-sm" }, "Search All Hub");
+                  b.addEventListener("click", () => {
+                    searchState.source = "hub";
+                    searchState.explicitSource = true;
+                    searchState.localSortKey = null;
+                    syncFilterControls();
+                    fetchCatalog({ append: false });
+                  });
+                  return b;
+                })()
+              : null,
+          ),
+        );
+        return;
+      }
+      if (searchState.view === "table") {
+        const prevWrap = resultsGridEl.querySelector(".hf-table-wrap");
+        const prevTop = prevWrap ? prevWrap.scrollTop : 0;
+        const prevLeft = prevWrap ? prevWrap.scrollLeft : 0;
+        const nextWrap = renderTable(rows);
+        resultsGridEl.replaceChildren(nextWrap);
+        if (prevTop || prevLeft) {
+          nextWrap.scrollTop = prevTop;
+          nextWrap.scrollLeft = prevLeft;
+        }
+      } else {
+        resultsGridEl.replaceChildren(...rows.map(renderModelRow));
+      }
+    }
+
+    function updateResultsHeader(data) {
+      const count = loadedRows.length;
+      const plus = data.hasMore ? "+" : "";
+      if (data.liveHub) {
+        catalogBadge.textContent = `Live Hub · ${count}${plus}`;
+        catalogBadge.className = "badge ok";
+      } else if (data.fallbackToLocal) {
+        catalogBadge.textContent = `Offline · ${count}`;
+        catalogBadge.className = "badge warn";
+      } else if (data.catalogAvailable) {
+        catalogBadge.textContent = `webai.show · ${data.catalogTotal}`;
+        catalogBadge.className = "badge ok";
+      } else {
+        catalogBadge.textContent = `Curated · ${(data.curated || []).length}`;
+        catalogBadge.className = "badge";
+      }
+
+      const parts = [data.hasMore ? `Loaded ${count}+ models · scroll for more` : `${count} model${count === 1 ? "" : "s"}`];
+      if (data.fallbackToLocal) parts.push("Hub unreachable, showing local");
+      else if (data.mockMode && !data.liveHub && searchState.source === "curated") parts.push("curated (mock)");
+      resultsSummaryEl.textContent = parts.join(" · ");
+      btnRetryHub.hidden = !data.fallbackToLocal;
+
+      if (loadingMore) {
+        scrollSentinelEl.hidden = false;
+        scrollStatusEl.textContent = "Loading more models from Hugging Face Hub...";
+        btnLoadMore.hidden = true;
+      } else if (data.hasMore) {
+        scrollSentinelEl.hidden = false;
+        scrollStatusEl.textContent = `Scroll for more (${count}+ loaded)`;
+        btnLoadMore.hidden = false;
+        btnLoadMore.disabled = false;
+      } else if (count > 0 && data.liveHub) {
+        scrollSentinelEl.hidden = false;
+        scrollStatusEl.textContent = `All ${count} matching models loaded`;
+        btnLoadMore.hidden = true;
+      } else {
+        scrollSentinelEl.hidden = true;
+      }
+    }
+
+    function ensureScrollObserver() {
+      if (sentinelObserver || typeof IntersectionObserver !== "function") return;
+      sentinelObserver = new IntersectionObserver(
+        (entries) => {
+          const hit = entries.some((e) => e.isIntersecting);
+          if (hit && lastMeta.hasMore && lastMeta.nextCursor && !loadingMore) {
+            fetchCatalog({ append: true });
+          }
+        },
+        { root: resultsGridEl, rootMargin: "180px 0px" },
+      );
+      sentinelObserver.observe(scrollSentinelEl);
+    }
+
+    async function fetchCatalog({ append = false, forceLive = false } = {}) {
+      if (append && (!lastMeta.hasMore || !lastMeta.nextCursor || loadingMore)) return;
+      if (!append && searchAbort) searchAbort.abort();
+      const ctrl = new AbortController();
+      if (!append) {
+        searchAbort = ctrl;
+        resultsGridEl.classList.add("is-loading");
+      } else {
+        loadingMore = true;
+        scrollSentinelEl.hidden = false;
+        scrollStatusEl.textContent = "Loading more models from Hugging Face Hub...";
+        btnLoadMore.hidden = true;
+      }
+      resultsGridEl.setAttribute("aria-busy", "true");
+
+      const params = new URLSearchParams();
+      if (searchState.q) params.set("q", searchState.q);
+      if (searchState.task) params.set("task", searchState.task);
+      if (searchState.sort) params.set("sort", searchState.sort);
+      if (searchState.direction) params.set("direction", searchState.direction);
+      if (searchState.explicitSource || forceLive) params.set("source", searchState.source);
+      if (forceLive) params.set("offline", "0");
+      if (append && lastMeta.nextCursor) params.set("cursor", lastMeta.nextCursor);
+      params.set("limit", String(PAGE_SIZE));
+
+      try {
+        const res = await fetch(`/api/hf-models?${params.toString()}`, {
+          cache: "no-store",
+          signal: ctrl.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!searchState.explicitSource && data.source && searchState.source !== data.source) {
+          searchState.source = data.source;
+        }
+        const incoming = Array.isArray(data.results) ? data.results : [];
+        if (append) {
+          const seen = new Set(loadedRows.map((r) => r.hfId.toLowerCase()));
+          for (const row of incoming) {
+            const key = row.hfId.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            loadedRows.push(row);
+          }
+        } else {
+          loadedRows = incoming;
+        }
+
+        lastMeta = {
+          liveHub: Boolean(data.liveHub),
+          mockMode: Boolean(data.mockMode),
+          hasMore: Boolean(data.hasMore),
+          nextCursor: data.nextCursor || null,
+          fallbackToLocal: Boolean(data.fallbackToLocal),
+          hubError: data.hubError || null,
+        };
+        loadingMore = false;
+        syncFilterControls();
+        updateResultsHeader(data);
+        renderResults(getDisplayRows());
+
+        if (!currentModel && (loadedRows.length || (data.curated || []).length)) {
+          setInspectedModel(loadedRows[0] || data.curated[0], { scroll: false });
+        }
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        loadingMore = false;
+        resultsSummaryEl.textContent = `Error: ${err?.message || err}`;
+        catalogBadge.textContent = "Error";
+        catalogBadge.className = "badge err";
+      } finally {
+        if (!append) resultsGridEl.classList.remove("is-loading");
+        resultsGridEl.setAttribute("aria-busy", "false");
+      }
+    }
+
+    function resetFilters() {
+      searchInput.value = "";
+      searchState.q = "";
+      searchState.task = "";
+      searchState.sort = "downloads";
+      searchState.direction = "desc";
+      searchState.localSortKey = null;
+      searchState.explicitSource = false;
+      searchState.source = lastMeta.mockMode ? "curated" : "transformers-js";
+      resultsGridEl.scrollTop = 0;
+      syncFilterControls();
+      fetchCatalog({ append: false });
     }
 
     async function mountCodeInPage(code, mountPath) {
@@ -415,28 +1073,273 @@
       window.dispatchEvent(new CustomEvent("spec-materialized", { detail: { mount: mountPath, source: "hf-api-studio" } }));
     }
 
-    function buildFallbackHfDemo(design) {
-      const mountLabel = JSON.stringify(design.mount || "navigator.ai.model");
-      const modelLabel = JSON.stringify(design.hfId || "");
-      const titleLabel = JSON.stringify(design.title || "HF Web API Preview");
-      const sampleBody = design.sampleTest || `return await ${design.mount}.availability();`;
-      return {
-        html: '<div class="hf-fallback-box"><h3 id="fb-title"></h3><p id="fb-sub"></p><button type="button" id="fb-run">Run Sample API Call</button><pre id="fb-out"></pre></div>',
-        css: "body{font-family:system-ui,sans-serif;padding:16px;margin:0;color:#171614;background:#faf8f4}.hf-fallback-box{background:#fff;border:1px solid #ddd6ca;border-radius:8px;padding:14px}button{background:#0f5cc0;color:#fff;border:0;border-radius:6px;padding:8px 12px;font-weight:600;cursor:pointer}pre{background:#141619;color:#e5eaf0;padding:10px;border-radius:6px;overflow:auto;font-size:12px}",
-        js: [
-          `document.getElementById("fb-title").textContent = ${titleLabel};`,
-          `document.getElementById("fb-sub").textContent = ${mountLabel} + " backed by " + ${modelLabel};`,
-          'const outEl = document.getElementById("fb-out");',
-          "async function execSample() {",
-          '  outEl.textContent = "Running sample call...";',
-          `  const val = await (async () => {\n${sampleBody}\n  })();`,
-          '  outEl.textContent = typeof val === "string" ? val : JSON.stringify(val, null, 2);',
-          "  return val;",
-          "}",
-          'document.getElementById("fb-run").addEventListener("click", () => { execSample().catch((e) => { outEl.textContent = String(e?.message || e); }); });',
-          "return await execSample();",
-        ].join("\n"),
-      };
+    function buildInteractiveHfDemo(design) {
+      const mount = design.mount || "navigator.ai.model";
+      const hfId = design.hfId || "";
+      const task = design.task || "text-generation";
+      const mode = design.runtimeMode || "transformers-js";
+      const wgsl = design.defaultWgslKernel || "";
+
+      const isEmbed = task === "feature-extraction" || task === "sentence-similarity";
+      const isTrans = task === "translation";
+      const isVision = task === "object-detection" || task === "image-segmentation" || task === "depth-estimation" || task === "zero-shot-image-classification" || task === "image-classification" || task === "image-text-to-text" || task === "image-to-text" || task === "any-to-any";
+      const isAsr = task === "automatic-speech-recognition";
+      const isTts = task === "text-to-speech";
+      const isCls = task === "text-classification" || task === "zero-shot-classification";
+
+      const isKernel = mode === "webgpu-kernel";
+
+      const css = [
+        ":root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif}",
+        "body{margin:0;padding:16px;background:transparent;color:#1b1d21;font-size:14px;line-height:1.45}",
+        "@media(prefers-color-scheme:dark){body{color:#e6e8ec}}",
+        ".lab{display:flex;flex-direction:column;gap:12px;max-width:860px}",
+        ".lab-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:10px;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent)}",
+        ".lab-title{font-weight:650;font-size:15px}",
+        ".lab-meta{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;opacity:.72}",
+        ".lab-badges{display:flex;flex-wrap:wrap;gap:6px}",
+        ".pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid color-mix(in srgb,currentColor 20%,transparent);background:color-mix(in srgb,currentColor 6%,transparent)}",
+        ".pill.ok{border-color:#15803d66;color:#15803d;background:#15803d14}",
+        ".pill.warn{border-color:#b4530966;color:#b45309;background:#b4530914}",
+        ".field{display:flex;flex-direction:column;gap:4px}",
+        ".field label{font-size:12px;font-weight:600;opacity:.8}",
+        ".field input,.field textarea,.field select{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:8px 10px;border-radius:8px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:color-mix(in srgb,currentColor 4%,transparent);color:inherit}",
+        ".field textarea.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.4}",
+        ".row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
+        ".grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}",
+        "@media(max-width:600px){.grid2{grid-template-columns:1fr}}",
+        "button{font:inherit;font-size:13px;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:color-mix(in srgb,currentColor 6%,transparent);color:inherit;cursor:pointer}",
+        "button.primary{background:#0f5cc0;border-color:#0f5cc0;color:#fff}",
+        "button:disabled{opacity:.55;cursor:wait}",
+        ".prog{display:flex;flex-direction:column;gap:4px}",
+        ".prog[hidden]{display:none}",
+        ".prog-track{height:6px;border-radius:999px;background:color-mix(in srgb,currentColor 14%,transparent);overflow:hidden}",
+        ".prog-fill{height:100%;width:0%;background:#0f5cc0;transition:width 120ms ease}",
+        ".out{margin:0;padding:12px;border-radius:8px;background:#14171c;color:#e5ebf2;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.45;overflow-x:auto;white-space:pre-wrap;word-break:break-word}",
+        ".out.err{background:#3b1214;color:#ffd5d8}",
+        ".result-card{padding:12px;border-radius:8px;border:1px solid color-mix(in srgb,currentColor 16%,transparent);background:color-mix(in srgb,currentColor 4%,transparent)}",
+        ".result-card[hidden]{display:none}",
+        "audio{width:100%;margin-top:8px}",
+      ].join("\n");
+
+      const html = [
+        '<div class="lab">',
+        '  <div class="lab-head">',
+        '    <div>',
+        `      <div class="lab-title" id="lab-title"></div>`,
+        `      <div class="lab-meta" id="lab-meta"></div>`,
+        '    </div>',
+        '    <div class="lab-badges">',
+        `      <span class="pill" id="lab-mode"></span>`,
+        '      <span class="pill" id="lab-avail">Checking...</span>',
+        '      <span class="pill" id="lab-device">Device: --</span>',
+        '    </div>',
+        '  </div>',
+        '  <div class="prog" id="lab-prog" hidden>',
+        '    <div class="row" style="justify-content:space-between;font-size:12px"><span id="lab-prog-label">Downloading model weights...</span><span id="lab-prog-pct">0%</span></div>',
+        '    <div class="prog-track"><div class="prog-fill" id="lab-prog-fill"></div></div>',
+        '  </div>',
+        isEmbed
+          ? '<div class="grid2"><div class="field"><label for="inp-a">Text A</label><textarea id="inp-a" rows="2">Local WebGPU embeddings run privately in Chrome.</textarea></div><div class="field"><label for="inp-b">Text B (for similarity)</label><textarea id="inp-b" rows="2">Running vector models directly in the browser preserves privacy.</textarea></div></div>'
+          : isTrans
+            ? '<div class="field"><label for="inp-a">Source text</label><textarea id="inp-a" rows="2">Local AI inference eliminates round-trip latency in the browser.</textarea></div><div class="grid2"><div class="field"><label for="inp-src">Source language</label><input id="inp-src" value="en"></div><div class="field"><label for="inp-tgt">Target language</label><input id="inp-tgt" value="fr"></div></div>'
+            : isVision
+              ? `<div class="field"><label for="inp-a">Image URL</label><input id="inp-a" value="https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/cats.png"></div>${task === "zero-shot-image-classification" ? '<div class="field"><label for="inp-b">Candidate labels (comma-separated)</label><input id="inp-b" value="cat, dog, laptop, landscape"></div>' : task === "image-text-to-text" || task === "image-to-text" || task === "any-to-any" ? '<div class="field"><label for="inp-b">Prompt</label><input id="inp-b" value="Describe what is visible in this image."></div>' : ""}`
+              : isAsr
+                ? '<div class="field"><label for="inp-a">Audio URL</label><input id="inp-a" value="https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/jfk.wav"></div>'
+                : isTts
+                  ? '<div class="field"><label for="inp-a">Text to speak</label><textarea id="inp-a" rows="2">WebGPU neural speech synthesis is running directly in the browser.</textarea></div><div class="field"><label for="inp-b">Voice (optional)</label><input id="inp-b" value="af_heart"></div>'
+                  : isCls
+                    ? '<div class="field"><label for="inp-a">Text to classify</label><textarea id="inp-a" rows="2">Running Hugging Face models directly on WebGPU is fast and private.</textarea></div>'
+                    : '<div class="field"><label for="inp-a">Prompt</label><textarea id="inp-a" rows="3">Explain two advantages of WebGPU local inference in two short bullets.</textarea></div>',
+        isKernel
+          ? '<div class="field"><label for="wgsl-code">Custom WebGPU WGSL Compute Kernel</label><textarea id="wgsl-code" class="mono" rows="9"></textarea></div>'
+          : "",
+        '  <div class="row">',
+        '    <button type="button" class="primary" id="btn-run-model">Run Real Model</button>',
+        isKernel ? '    <button type="button" id="btn-run-kernel">Run WGSL Kernel Only</button>' : "",
+        isKernel ? '    <button type="button" id="btn-inspect-onnx">Inspect ONNX Graph</button>' : "",
+        '    <span id="lab-status" class="lab-meta"></span>',
+        '  </div>',
+        '  <div class="result-card" id="lab-human" hidden></div>',
+        '  <pre class="out" id="lab-out">Ready. Click "Run Real Model" to execute inference directly (no fake/simulated outputs).</pre>',
+        '</div>',
+      ].join("\n");
+
+      const js = [
+        `const MOUNT = ${JSON.stringify(mount)};`,
+        `const HF_ID = ${JSON.stringify(hfId)};`,
+        `const TASK = ${JSON.stringify(task)};`,
+        `const MODE = ${JSON.stringify(mode)};`,
+        `const IS_EMBED = ${JSON.stringify(isEmbed)};`,
+        `const IS_TRANS = ${JSON.stringify(isTrans)};`,
+        `const IS_TTS = ${JSON.stringify(isTts)};`,
+        `const IS_KERNEL = ${JSON.stringify(isKernel)};`,
+        `const DEFAULT_WGSL = ${JSON.stringify(wgsl)};`,
+        'function getApi() {',
+        '  const parts = MOUNT.split(".");',
+        '  let cur = parts[0] === "window" ? window : navigator;',
+        '  for (let i = 1; i < parts.length; i += 1) cur = cur?.[parts[i]];',
+        '  return cur;',
+        '}',
+        'const hfApi = getApi();',
+        'document.getElementById("lab-title").textContent = HF_ID;',
+        'document.getElementById("lab-meta").textContent = MOUNT + " · " + TASK;',
+        'document.getElementById("lab-mode").textContent = MODE;',
+        'const availEl = document.getElementById("lab-avail");',
+        'const devEl = document.getElementById("lab-device");',
+        'const progEl = document.getElementById("lab-prog");',
+        'const progLabel = document.getElementById("lab-prog-label");',
+        'const progPct = document.getElementById("lab-prog-pct");',
+        'const progFill = document.getElementById("lab-prog-fill");',
+        'const statusEl = document.getElementById("lab-status");',
+        'const humanEl = document.getElementById("lab-human");',
+        'const outEl = document.getElementById("lab-out");',
+        'const runBtn = document.getElementById("btn-run-model");',
+        'const wgslEl = document.getElementById("wgsl-code");',
+        'if (wgslEl) wgslEl.value = hfApi?.defaultWgslKernel || DEFAULT_WGSL;',
+        'if (!hfApi) { outEl.className = "out err"; outEl.textContent = "API not mounted at " + MOUNT; return; }',
+        'hfApi.addEventListener("change", (ev) => {',
+        '  const d = ev?.detail || {};',
+        '  if (d.status === "downloading" || d.status === "progress" || typeof d.progress === "number") {',
+        '    progEl.hidden = false;',
+        '    const p = typeof d.progress === "number" ? Math.max(0, Math.min(100, d.progress)) : 0;',
+        '    progLabel.textContent = d.file ? ("Downloading " + d.file) : "Loading model weights...";',
+        '    progPct.textContent = p + "%";',
+        '    progFill.style.width = p + "%";',
+        '  }',
+        '  if (d.status === "available") {',
+        '    availEl.textContent = "available";',
+        '    availEl.className = "pill ok";',
+        '    if (d.device) devEl.textContent = "Device: " + d.device;',
+        '    progFill.style.width = "100%";',
+        '  }',
+        '});',
+        'const caps = await hfApi.capabilities();',
+        'const avail = await hfApi.availability();',
+        'availEl.textContent = avail;',
+        'availEl.className = avail === "available" ? "pill ok" : "pill warn";',
+        'devEl.textContent = "Device: " + (caps.activeDevice || "--") + (caps.webgpuSupported ? " (WebGPU ready)" : "");',
+        'console.log("Mounted " + MOUNT, { avail, caps });',
+        'function showResult(text, rawObj, audioData) {',
+        '  outEl.className = "out";',
+        '  outEl.textContent = JSON.stringify(rawObj, null, 2);',
+        '  humanEl.replaceChildren();',
+        '  if (text) {',
+        '    const strong = document.createElement("div");',
+        '    strong.style.whiteSpace = "pre-wrap";',
+        '    strong.textContent = text;',
+        '    humanEl.append(strong);',
+        '    humanEl.hidden = false;',
+        '  } else { humanEl.hidden = true; }',
+        '  if (audioData && audioData.samples && audioData.samples.length) {',
+        '    const sr = audioData.sampleRate || 24000;',
+        '    const samples = audioData.samples;',
+        '    const wavBuf = new ArrayBuffer(44 + samples.length * 2);',
+        '    const v = new DataView(wavBuf);',
+        '    const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };',
+        '    ws(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); ws(8, "WAVE"); ws(12, "fmt ");',
+        '    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);',
+        '    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);',
+        '    ws(36, "data"); v.setUint32(40, samples.length * 2, true);',
+        '    for (let i = 0; i < samples.length; i++) { const s = Math.max(-1, Math.min(1, samples[i])); v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true); }',
+        '    const a = document.createElement("audio");',
+        '    a.controls = true;',
+        '    a.src = URL.createObjectURL(new Blob([wavBuf], { type: "audio/wav" }));',
+        '    humanEl.append(a);',
+        '    humanEl.hidden = false;',
+        '  }',
+        '}',
+        'runBtn.addEventListener("click", async () => {',
+        '  runBtn.disabled = true;',
+        '  statusEl.textContent = MODE === "hf-inference" ? "Calling HF Router..." : "Running model...";',
+        '  const t0 = performance.now();',
+        '  try {',
+        '    const a = document.getElementById("inp-a")?.value || "";',
+        '    const bEl = document.getElementById("inp-b");',
+        '    const kOpts = IS_KERNEL && wgslEl ? { wgslCode: wgslEl.value } : undefined;',
+        '    let res;',
+        '    if (IS_EMBED) {',
+        '      const r1 = await hfApi.embed(a, kOpts);',
+        '      const b = bEl?.value || "";',
+        '      const r2 = b ? await hfApi.embed(b, kOpts) : null;',
+        '      const sim = r2 ? hfApi.cosineSimilarity(r1.vector, r2.vector) : null;',
+        '      res = { dimensions: r1.dimensions, cosineSimilarity: sim, device: r1.device, latencyMs: r1.latencyMs, kernel: r1.kernel || null, vectorPreview: r1.vector.slice(0, 8) };',
+        '      showResult(sim !== null ? ("Cosine similarity: " + sim + " (" + r1.dimensions + " dims · " + r1.device + ")") : ("Generated " + r1.dimensions + "-dim embedding"), res);',
+        '    } else if (IS_TRANS) {',
+        '      res = await hfApi.translate(a, { srcLang: document.getElementById("inp-src").value, tgtLang: document.getElementById("inp-tgt").value });',
+        '      showResult(res.translatedText, res);',
+        '    } else if (TASK === "zero-shot-image-classification" || TASK === "image-classification") {',
+        '      const labels = (bEl?.value || "").split(",").map((s) => s.trim()).filter(Boolean);',
+        '      res = await hfApi.classifyImage(a, labels);',
+        '      showResult("Top label: " + res.topLabel, res);',
+        '    } else if (TASK === "image-text-to-text" || TASK === "image-to-text" || TASK === "any-to-any") {',
+        '      res = await hfApi.describe(a, bEl?.value || "Describe this image.");',
+        '      showResult(res.text, res);',
+        '    } else if (TASK === "object-detection" || TASK === "image-segmentation") {',
+        '      res = await hfApi.detect(a);',
+        '      showResult("Detections: " + res.count, res);',
+        '    } else if (TASK === "depth-estimation") {',
+        '      res = await hfApi.estimateDepth(a);',
+        '      showResult("Depth map " + res.width + "x" + res.height + " [" + res.minDepth + ".." + res.maxDepth + "]", res);',
+        '    } else if (TASK === "automatic-speech-recognition") {',
+        '      res = await hfApi.transcribe(a);',
+        '      showResult(res.text, res);',
+        '    } else if (IS_TTS) {',
+        '      res = await hfApi.synthesize(a, { voice: bEl?.value || "default" });',
+        '      showResult("Synthesized " + res.durationSeconds + "s audio @ " + res.sampleRate + "Hz", { ...res, audio: "[" + res.sampleCount + " samples]" }, { samples: res.audio, sampleRate: res.sampleRate });',
+        '    } else if (TASK === "text-classification" || TASK === "zero-shot-classification") {',
+        '      res = await hfApi.classify(a);',
+        '      showResult(res.label + " (" + Number(res.score * 100).toFixed(1) + "%)", res);',
+        '    } else {',
+        '      res = await hfApi.prompt(a);',
+        '      showResult(res.output, res);',
+        '    }',
+        '    const ms = Math.round(performance.now() - t0);',
+        '    statusEl.textContent = "Done in " + ms + "ms";',
+        '    console.log("Inference result (" + ms + "ms):", res);',
+        '  } catch (err) {',
+        '    outEl.className = "out err";',
+        '    outEl.textContent = String(err?.name || "Error") + ": " + String(err?.message || err);',
+        '    statusEl.textContent = "Failed";',
+        '    console.error("Inference error:", err);',
+        '  } finally {',
+        '    runBtn.disabled = false;',
+        '  }',
+        '});',
+        'const kBtn = document.getElementById("btn-run-kernel");',
+        'if (kBtn) kBtn.addEventListener("click", async () => {',
+        '  kBtn.disabled = true;',
+        '  statusEl.textContent = "Compiling & running WGSL kernel on WebGPU...";',
+        '  try {',
+        '    const sample = [0.2, -0.5, 1.4, 0.8, -1.1, 0.3, 0.9, -0.4];',
+        '    const kRes = await hfApi.runKernel(wgslEl.value, sample);',
+        '    showResult("WGSL kernel executed on GPU in " + kRes.latencyMs + "ms (" + kRes.workgroups + " workgroup)", { input: sample, ...kRes });',
+        '    statusEl.textContent = "Kernel OK (" + kRes.latencyMs + "ms)";',
+        '  } catch (err) {',
+        '    outEl.className = "out err";',
+        '    outEl.textContent = String(err?.message || err);',
+        '    statusEl.textContent = "Kernel failed";',
+        '  } finally { kBtn.disabled = false; }',
+        '});',
+        'const oBtn = document.getElementById("btn-inspect-onnx");',
+        'if (oBtn) oBtn.addEventListener("click", async () => {',
+        '  oBtn.disabled = true;',
+        '  statusEl.textContent = "Loading ONNX graph via onnxruntime-web...";',
+        '  try {',
+        '    const g = await hfApi.inspectOnnxGraph();',
+        '    showResult("ONNX Graph: " + g.inputNames.join(", ") + " -> " + g.outputNames.join(", "), g);',
+        '    statusEl.textContent = "ONNX ready";',
+        '  } catch (err) {',
+        '    outEl.className = "out err";',
+        '    outEl.textContent = String(err?.message || err);',
+        '    statusEl.textContent = "ONNX inspect failed";',
+        '  } finally { oBtn.disabled = false; }',
+        '});',
+        'return { mounted: MOUNT, modelId: HF_ID, availability: avail, device: caps.activeDevice };',
+      ].join("\n");
+
+      return { html, css, js };
     }
 
     function runPreviewDemo(demoObj, mountPath) {
@@ -445,7 +1348,7 @@
       btnRerun.disabled = false;
       demoRunSeq += 1;
       demoLogs = [];
-      demoConsoleEl.textContent = `Running interactive demo against ${mountPath}...`;
+      setConsoleText(`Mounted ${mountPath} — ready for real model execution.`);
       demoPreviewFrame.srcdoc = buildIdePreviewSrcdoc({
         html: demoObj.html || "",
         css: demoObj.css || "",
@@ -463,67 +1366,54 @@
       if (!msg || msg.channel !== "wb-hf-demo" || msg.runId !== demoRunSeq) return;
       if (msg.type === "console") {
         demoLogs.push(msg.text);
-        demoConsoleEl.textContent = demoLogs.join("\n");
+        setConsoleText(demoLogs.join("\n"));
       } else if (msg.type === "done") {
-        const lines = ["// Interactive HF Web API preview running cleanly"];
-        if (demoLogs.length) lines.push(...demoLogs);
-        if (msg.hasReturn) lines.push(msg.returnText);
-        demoConsoleEl.textContent = lines.join("\n");
+        const lines = [...demoLogs];
+        if (msg.hasReturn && !lines.length) lines.push(msg.returnText);
+        if (lines.length) setConsoleText(lines.join("\n"));
       } else if (msg.type === "error") {
-        demoConsoleEl.textContent = `${msg.name || "Error"}: ${msg.message}`;
+        setConsoleText(`${msg.name || "Error"}: ${msg.message}`);
       }
     });
 
     async function designAndRunApi({ triggerBtn = null, triggerCard = null } = {}) {
       if (buildInFlight) return;
-      const modelId = modelInput.value.trim();
+      const modelId = (modelInput.value || currentModel?.hfId || "").trim();
       if (!modelId) return;
 
       buildInFlight = true;
       buildStartedMs = performance.now();
       let currentActiveStep = 1;
-      scrollToWorkspace();
+      setActiveTab("demo");
 
-      for (const c of resultsGridEl.querySelectorAll(".hf-model-card.is-building")) {
-        c.classList.remove("is-building");
-      }
+      for (const c of resultsGridEl.querySelectorAll(".is-building")) c.classList.remove("is-building");
       if (triggerCard) triggerCard.classList.add("is-building");
+      for (const b of resultsGridEl.querySelectorAll(".hf-build-btn")) b.disabled = true;
 
-      const cardBuildBtns = Array.from(resultsGridEl.querySelectorAll(".hf-build-btn"));
-      for (const b of cardBuildBtns) {
-        b.disabled = true;
-      }
-      if (triggerBtn) {
+      if (triggerBtn && triggerBtn !== btnDesign) {
         triggerBtn.textContent = "Building...";
         triggerBtn.classList.add("btn-busy");
-        triggerBtn.setAttribute("aria-busy", "true");
       }
-
       btnDesign.disabled = true;
       btnDesign.classList.add("btn-busy");
-      btnDesign.setAttribute("aria-busy", "true");
-      btnDesign.textContent = "Building API...";
+      btnDesign.textContent = "Building...";
       btnRerun.disabled = true;
 
       if (buildTimerHandle) clearInterval(buildTimerHandle);
       buildTimerHandle = setInterval(() => {
-        const secs = ((performance.now() - buildStartedMs) / 1000).toFixed(1);
-        progressTimerEl.textContent = `${secs}s`;
+        progressTimerEl.textContent = `${((performance.now() - buildStartedMs) / 1000).toFixed(1)}s`;
       }, 100);
 
-      idlPreviewEl.textContent = `// Stage 1/3: Designing proposed WebIDL and browser shim for ${modelId}...`;
-      demoConsoleEl.textContent = `Stage 1/3: Designing WebIDL & synthesizing shim for ${modelId}...`;
-      designStatus.textContent = "1/3 Designing WebIDL & shim...";
+      designStatus.textContent = "Building...";
       designStatus.className = "badge warn";
       setProgressState({
         state: "running",
-        message: `Designing WebIDL & synthesizing shim for ${modelId}...`,
+        message: `Generating WebIDL & ${runtimeModeSel.value} runtime for ${modelId}...`,
         activeStep: 1,
         doneSteps: [],
-        errStep: 0,
         timerText: "0.0s",
       });
-      setPreviewOverlay(true, "1/3 Designing WebIDL & shim...", modelId);
+      setPreviewOverlay(true, `1/3 Generating ${runtimeModeSel.value} runtime...`, modelId);
 
       try {
         const modelPayload = currentModel && currentModel.hfId === modelId ? currentModel : undefined;
@@ -545,100 +1435,58 @@
         setInspectedModel(data.model, { scroll: false });
         const design = data.design;
         idlPreviewEl.textContent = design.idl || "";
-        flashPane(paneDesignEl);
+        shimPreviewEl.textContent = design.shimCode || data.code || "";
         const slug = data.spec?.slug || design.slug;
         openStudioLink.href = `/idl-studio.html?slug=${encodeURIComponent(slug)}`;
         openDxLink.href = `/spec-labs.html?slug=${encodeURIComponent(slug)}&tab=devrel`;
 
         currentActiveStep = 2;
-        designStatus.textContent = `2/3 Mounting & verifying ${design.mount}...`;
-        designStatus.className = "badge warn";
         setProgressState({
           state: "running",
-          message: `Mounting ${design.mount} in page & running contract checks...`,
+          message: `Mounting ${design.mount} & verifying WebIDL contract...`,
           activeStep: 2,
           doneSteps: [1],
-          errStep: 0,
         });
-        setPreviewOverlay(true, `2/3 Mounting ${design.mount}...`, "Installing shim and running WebIDL contract checks");
+        setPreviewOverlay(true, `2/3 Mounting ${design.mount}...`, "Running WebIDL contract checks in node:vm");
 
-        if (data.code) {
-          await mountCodeInPage(data.code, design.mount);
-        }
+        if (data.code) await mountCodeInPage(data.code, design.mount);
 
         const verified = Boolean(data.verification?.ok);
         const passedCount = data.verification?.passed ?? 0;
-        designStatus.textContent = verified
-          ? `Mounted ${design.mount} (${passedCount} checks PASS)`
-          : `Mounted draft (${data.verification?.error || "check verification"})`;
+        designStatus.textContent = verified ? `Mounted (${passedCount} PASS)` : "Draft mounted";
         designStatus.className = verified ? "badge ok" : "badge warn";
 
         currentActiveStep = 3;
-        demoConsoleEl.textContent = `Stage 3/3: Mounted ${design.mount} — generating live interactive demo...`;
         setProgressState({
           state: "running",
-          message: `Mounted ${design.mount} (${passedCount} checks PASS) — generating interactive demo...`,
+          message: `Launching interactive ${design.runtimeMode} lab...`,
           activeStep: 3,
           doneSteps: [1, 2],
-          errStep: 0,
         });
-        setPreviewOverlay(true, "3/3 Generating live interactive demo...", `Testing ${design.mount} (${design.hfId})`);
+        setPreviewOverlay(true, "3/3 Mounting interactive lab...", design.mount);
 
-        let demoToRun = null;
-        let usedFallback = false;
-        try {
-          const ideRes = await fetch("/api/ide-generate", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              prompt: goalInput.value.trim() || `Build an interactive tester for ${design.mount} backed by ${design.hfId}`,
-              apiStyle: "spec",
-              specContext: {
-                slug,
-                title: design.title,
-                mount: design.mount,
-                transport: "pure-js",
-                idl: design.idl,
-                notes: design.notes,
-                sampleTest: design.sampleTest,
-              },
-            }),
-          });
-          const ideData = await ideRes.json();
-          if (ideRes.ok && ideData.ok && ideData.demo) {
-            demoToRun = ideData.demo;
-          }
-        } catch {}
-
-        if (!demoToRun) {
-          demoToRun = buildFallbackHfDemo(design);
-          usedFallback = true;
-        }
-
+        const demoObj = buildInteractiveHfDemo(design);
         setPreviewOverlay(false);
-        runPreviewDemo(demoToRun, design.mount);
+        runPreviewDemo(demoObj, design.mount);
         flashPane(paneDemoEl);
 
         const elapsed = ((performance.now() - buildStartedMs) / 1000).toFixed(1);
         setProgressState({
           state: "ok",
-          message: usedFallback
-            ? `Built & mounted ${design.mount} in ${elapsed}s (${passedCount} checks PASS) — running fallback sample demo.`
-            : `Built & mounted ${design.mount} in ${elapsed}s (${passedCount} checks PASS) — live demo running below.`,
+          message: `Mounted ${design.mount} (${design.runtimeMode}) in ${elapsed}s — click "Run Real Model" below.`,
           activeStep: 0,
           doneSteps: [1, 2, 3],
-          errStep: 0,
           timerText: `${elapsed}s`,
         });
       } catch (err) {
         setPreviewOverlay(false);
         const elapsed = ((performance.now() - buildStartedMs) / 1000).toFixed(1);
-        designStatus.textContent = `Design failed: ${err.message}`;
+        designStatus.textContent = "Build failed";
         designStatus.className = "badge err";
-        demoConsoleEl.textContent = `Design/synthesis error: ${err.message}`;
+        setConsoleText(`Build error: ${err.message}`);
         setProgressState({
           state: "err",
-          message: `Build failed at stage ${currentActiveStep}/3: ${err.message}`,
+          message: `Failed at stage ${currentActiveStep}/3: ${err.message}`,
           activeStep: 0,
           doneSteps: currentActiveStep > 1 ? [1] : [],
           errStep: currentActiveStep || 1,
@@ -653,18 +1501,150 @@
         for (const b of resultsGridEl.querySelectorAll(".hf-build-btn")) {
           b.disabled = false;
           b.classList.remove("btn-busy");
-          b.removeAttribute("aria-busy");
-          b.textContent = "Select & Build API";
+          b.textContent = "Build";
         }
         btnDesign.disabled = false;
         btnDesign.classList.remove("btn-busy");
-        btnDesign.removeAttribute("aria-busy");
-        btnDesign.textContent = "Design, Save & Synthesize Web API";
+        btnDesign.textContent = "Build & Run API";
         buildInFlight = false;
       }
     }
 
+    for (const tab of wsTabs) {
+      tab.addEventListener("click", () => setActiveTab(tab.dataset.wsTab));
+    }
+
+    searchForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      if (searchTimer) clearTimeout(searchTimer);
+      searchState.q = searchInput.value.trim();
+      searchState.localSortKey = null;
+      resultsGridEl.scrollTop = 0;
+      syncFilterControls();
+      fetchCatalog({ append: false });
+    });
+
+    searchInput.addEventListener("input", () => {
+      syncFilterControls();
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchState.q = searchInput.value.trim();
+        searchState.localSortKey = null;
+        resultsGridEl.scrollTop = 0;
+        syncFilterControls();
+        fetchCatalog({ append: false });
+      }, 240);
+    });
+
+    searchInput.addEventListener("keydown", (ev) => {
+      if (ev.isComposing) return;
+      if (ev.key === "Escape" && searchInput.value) {
+        ev.preventDefault();
+        searchInput.value = "";
+        searchState.q = "";
+        searchState.localSortKey = null;
+        resultsGridEl.scrollTop = 0;
+        syncFilterControls();
+        fetchCatalog({ append: false });
+      }
+    });
+
+    btnClearSearch.addEventListener("click", () => {
+      searchInput.value = "";
+      searchState.q = "";
+      searchState.localSortKey = null;
+      resultsGridEl.scrollTop = 0;
+      syncFilterControls();
+      searchInput.focus();
+      fetchCatalog({ append: false });
+    });
+
+    btnDirectInspect.addEventListener("click", () => {
+      const repo = detectDirectHfRepo(searchInput.value);
+      if (repo) inspectModelById(repo, { triggerBtn: btnDirectInspect });
+    });
+
+    btnDirectBuild.addEventListener("click", () => {
+      const repo = detectDirectHfRepo(searchInput.value);
+      if (repo) inspectModelById(repo, { buildAfter: true, triggerBtn: btnDirectBuild });
+    });
+
+    for (const btn of scopeBtns) {
+      btn.addEventListener("click", () => {
+        searchState.source = btn.dataset.source || "transformers-js";
+        searchState.explicitSource = true;
+        searchState.localSortKey = null;
+        resultsGridEl.scrollTop = 0;
+        syncFilterControls();
+        fetchCatalog({ append: false });
+      });
+    }
+
+    btnViewList.addEventListener("click", () => {
+      searchState.view = "list";
+      syncFilterControls();
+      renderResults(getDisplayRows());
+    });
+
+    btnViewTable.addEventListener("click", () => {
+      searchState.view = "table";
+      syncFilterControls();
+      renderResults(getDisplayRows());
+    });
+
+    taskFilter.addEventListener("change", () => {
+      searchState.task = taskFilter.value || "";
+      searchState.localSortKey = null;
+      resultsGridEl.scrollTop = 0;
+      syncFilterControls();
+      fetchCatalog({ append: false });
+    });
+
+    sortSelect.addEventListener("change", () => {
+      searchState.sort = sortSelect.value || "downloads";
+      searchState.direction = "desc";
+      searchState.localSortKey = null;
+      resultsGridEl.scrollTop = 0;
+      syncFilterControls();
+      fetchCatalog({ append: false });
+    });
+
+    btnLoadMore.addEventListener("click", () => {
+      fetchCatalog({ append: true });
+    });
+
+    resultsGridEl.addEventListener("scroll", () => {
+      if (!lastMeta.hasMore || !lastMeta.nextCursor || loadingMore) return;
+      const remaining = resultsGridEl.scrollHeight - resultsGridEl.scrollTop - resultsGridEl.clientHeight;
+      if (remaining < 160) {
+        fetchCatalog({ append: true });
+      }
+    });
+
+    btnRetryHub.addEventListener("click", () => {
+      searchState.explicitSource = true;
+      fetchCatalog({ append: false, forceLive: true });
+    });
+
+    btnResetFilters.addEventListener("click", resetFilters);
+
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key !== "/" || ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable) return;
+      ev.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+    });
+
     btnInspect.addEventListener("click", () => inspectModelById(modelInput.value));
+    modelInput.addEventListener("keydown", (ev) => {
+      if (ev.isComposing) return;
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        inspectModelById(modelInput.value);
+      }
+    });
     btnDesign.addEventListener("click", () => designAndRunApi({ triggerBtn: btnDesign }));
     btnRerun.addEventListener("click", () => {
       if (currentDemoSpec) runPreviewDemo(currentDemoSpec.demo, currentDemoSpec.mountPath);
@@ -676,14 +1656,17 @@
         setTimeout(() => { btnCopyIdl.textContent = "Copy WebIDL"; }, 1200);
       } catch {}
     });
-
-    searchInput.addEventListener("input", () => {
-      if (searchTimer) clearTimeout(searchTimer);
-      searchTimer = setTimeout(fetchCatalog, 160);
+    btnCopyShim.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(shimPreviewEl.textContent || "");
+        btnCopyShim.textContent = "Copied";
+        setTimeout(() => { btnCopyShim.textContent = "Copy Shim"; }, 1200);
+      } catch {}
     });
-    taskFilter.addEventListener("change", fetchCatalog);
 
-    fetchCatalog();
+    syncFilterControls();
+    ensureScrollObserver();
+    fetchCatalog({ append: false });
   </script>
 </body>
 </html>
