@@ -5514,6 +5514,23 @@ pre.code-block {
   background: var(--accent-soft);
 }
 
+.prim-ide-grid.is-preview-focus {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.prim-preview-frame {
+  width: 100%;
+  height: clamp(29rem, 58vh, 42rem);
+  min-height: 29rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.prim-ide-grid.is-preview-focus .prim-preview-frame {
+  height: clamp(32rem, 66vh, 48rem);
+}
+
 /* ==========================================================================
    Start Here -> Build Suite Workspace (/build.html)
    ========================================================================== */

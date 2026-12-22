@@ -55,9 +55,9 @@
           <div id="prim-workbench-section">
             <div class="prim-bp-grid" id="prim-bp-grid"></div>
 
-            <div class="ide-grid">
+            <div class="ide-grid prim-ide-grid" id="prim-ide-grid">
               <!-- Left Pane: Proposed Native Syntax, Live Custom Property Controls & Editors -->
-              <section class="ide-pane">
+              <section class="ide-pane" id="prim-code-pane">
                 <div class="studio-section-head">
                   <h2 class="studio-section-title" id="prim-active-title">Select a blueprint</h2>
                   <span class="badge" id="prim-substrate-badge">Substrate</span>
@@ -72,7 +72,10 @@
                 <div class="card" style="padding:0.7rem 0.85rem">
                   <div class="studio-section-head" style="margin-bottom:0.4rem">
                     <strong style="font-size:0.84rem">Live CSS Custom Property Controls</strong>
-                    <span class="muted" style="font-size:0.74rem">Updates preview at 60fps</span>
+                    <div class="studio-actions" style="gap:0.4rem">
+                      <span class="muted" style="font-size:0.74rem">Updates preview at 60fps</span>
+                      <button type="button" class="wb-btn-sm" id="btn-prim-reset-vars">Reset</button>
+                    </div>
                   </div>
                   <div class="studio-meta-grid" id="prim-live-controls">
                     <span class="muted">Select a primitive to inspect live tokens.</span>
@@ -99,9 +102,13 @@
               <section class="ide-pane">
                 <div class="studio-section-head">
                   <h2 class="studio-section-title">Live Interactive Preview</h2>
-                  <span class="badge ok" id="prim-run-badge">Idle</span>
+                  <div class="studio-actions" style="gap:0.35rem">
+                    <span class="badge ok" id="prim-run-badge">Idle</span>
+                    <button type="button" class="wb-btn-sm" id="btn-prim-toggle-code" aria-pressed="false">Hide Code</button>
+                    <button type="button" class="wb-btn-sm" id="btn-prim-expand">Expand</button>
+                  </div>
                 </div>
-                <iframe id="prim-preview-frame" class="ide-preview-frame" title="Primitive live preview"></iframe>
+                <iframe id="prim-preview-frame" class="prim-preview-frame" title="Primitive live preview"></iframe>
                 <div class="muted">Captured Console &amp; Output</div>
                 <pre id="prim-console" class="ide-console">Click Run &amp; Preview or select a blueprint above.</pre>
                 <div class="card" style="padding:0.65rem 0.85rem">
@@ -241,6 +248,17 @@
     </div>
   </div>
 
+  <dialog id="prim-preview-dialog" class="build-preview-dialog" aria-labelledby="prim-dialog-title">
+    <div class="build-dialog-head">
+      <h2 id="prim-dialog-title" class="build-dialog-title">Live Primitive Preview</h2>
+      <div class="studio-actions">
+        <button type="button" class="wb-btn-sm" id="btn-prim-dialog-rerun">Rerun</button>
+        <button type="button" class="wb-btn-sm" id="btn-prim-dialog-close">Close</button>
+      </div>
+    </div>
+    <iframe id="prim-dialog-frame" class="build-dialog-frame" title="Expanded primitive live preview"></iframe>
+  </dialog>
+
   <script type="module">
     import { enhanceCodeEditor } from "/code-editor.js";
     import { buildIdePreviewSrcdoc } from "/ide-runtime.js";
@@ -313,6 +331,16 @@
     const previewFrame = document.getElementById("prim-preview-frame");
     const consoleEl = document.getElementById("prim-console");
     const limitationsEl = document.getElementById("prim-limitations");
+    const ideGridEl = document.getElementById("prim-ide-grid");
+    const codePaneEl = document.getElementById("prim-code-pane");
+    const btnToggleCode = document.getElementById("btn-prim-toggle-code");
+    const btnExpand = document.getElementById("btn-prim-expand");
+    const btnResetVars = document.getElementById("btn-prim-reset-vars");
+    const previewDialog = document.getElementById("prim-preview-dialog");
+    const dialogTitleEl = document.getElementById("prim-dialog-title");
+    const dialogFrame = document.getElementById("prim-dialog-frame");
+    const btnDialogRerun = document.getElementById("btn-prim-dialog-rerun");
+    const btnDialogClose = document.getElementById("btn-prim-dialog-close");
 
     enhanceCodeEditor(edJs, { language: "js", minHeight: "15rem", label: "Prototype JS", onRun: () => runPrimitivePreview() });
     enhanceCodeEditor(edHtml, { language: "html", minHeight: "15rem", label: "Demo HTML", onRun: () => runPrimitivePreview() });
@@ -340,8 +368,12 @@
     }
 
     function pushVarsToFrame() {
+      const msg = { channel: "wb-prim-vars", vars: liveVars };
       try {
-        previewFrame.contentWindow?.postMessage({ channel: "wb-prim-vars", vars: liveVars }, "*");
+        previewFrame.contentWindow?.postMessage(msg, "*");
+      } catch {}
+      try {
+        if (previewDialog?.open) dialogFrame.contentWindow?.postMessage(msg, "*");
       } catch {}
     }
 
@@ -397,14 +429,7 @@
       );
     }
 
-    function runPrimitivePreview() {
-      if (!activePrimitive) return;
-      runSeq += 1;
-      runLogs = [];
-      runBadge.textContent = "Running...";
-      runBadge.className = "badge warn";
-      consoleEl.textContent = `Running <${activePrimitive.tagName || activePrimitive.id}> in isolated preview...`;
-
+    function buildCurrentSrcdoc() {
       const varReceiverPrefix = [
         "(() => {",
         `  const initVars = ${JSON.stringify(liveVars)};`,
@@ -418,7 +443,7 @@
         "})();",
       ].join("\n");
 
-      previewFrame.srcdoc = buildIdePreviewSrcdoc({
+      return buildIdePreviewSrcdoc({
         html: edHtml.value,
         css: edCss.value,
         js: `${varReceiverPrefix}\n${edJs.value}`,
@@ -427,6 +452,55 @@
         channel: "wb-prim-preview",
       });
     }
+
+    function runPrimitivePreview() {
+      if (!activePrimitive) return;
+      runSeq += 1;
+      runLogs = [];
+      runBadge.textContent = "Running...";
+      runBadge.className = "badge warn";
+      consoleEl.textContent = `Running <${activePrimitive.tagName || activePrimitive.id}> in isolated preview...`;
+      const srcdoc = buildCurrentSrcdoc();
+      previewFrame.srcdoc = srcdoc;
+      if (previewDialog?.open) {
+        dialogFrame.srcdoc = srcdoc;
+      }
+    }
+
+    btnToggleCode?.addEventListener("click", () => {
+      const next = !ideGridEl.classList.contains("is-preview-focus");
+      ideGridEl.classList.toggle("is-preview-focus", next);
+      codePaneEl.hidden = next;
+      btnToggleCode.textContent = next ? "Show Code" : "Hide Code";
+      btnToggleCode.setAttribute("aria-pressed", String(next));
+    });
+
+    btnResetVars?.addEventListener("click", () => {
+      if (!activePrimitive) return;
+      renderLiveControls(activePrimitive.cssProperties || []);
+      pushVarsToFrame();
+    });
+
+    btnExpand?.addEventListener("click", () => {
+      if (!activePrimitive || !previewDialog) return;
+      dialogTitleEl.textContent = activePrimitive.title || "Live Primitive Preview";
+      dialogFrame.srcdoc = previewFrame.srcdoc || buildCurrentSrcdoc();
+      if (typeof previewDialog.showModal === "function") previewDialog.showModal();
+      else previewDialog.setAttribute("open", "");
+    });
+    btnDialogRerun?.addEventListener("click", () => {
+      dialogFrame.srcdoc = buildCurrentSrcdoc();
+    });
+    btnDialogClose?.addEventListener("click", () => {
+      if (typeof previewDialog.close === "function") previewDialog.close();
+      else previewDialog.removeAttribute("open");
+    });
+    previewDialog?.addEventListener("click", (ev) => {
+      if (ev.target === previewDialog) {
+        if (typeof previewDialog.close === "function") previewDialog.close();
+        else previewDialog.removeAttribute("open");
+      }
+    });
 
     window.addEventListener("message", (ev) => {
       if (ev.source !== previewFrame.contentWindow) return;

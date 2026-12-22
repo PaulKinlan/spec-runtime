@@ -2381,7 +2381,9 @@ function matchMockBlueprint(prompt, requestedTrack) {
   if (/\b(virtual|list|scroll|thousand|infinite)\b/.test(lower)) return candidates.find((b) => b.id === "elem-virtual-list") || candidates[0];
   if (/\b(slot|drawable)\b/.test(lower)) return candidates.find((b) => b.id === "elem-canvas-slot") || candidates[0];
   if (/\b(squircle|superellipse|corner)\b/.test(lower)) return candidates.find((b) => b.id === "cap-squircle") || candidates[0];
-  if (/\b(bevel|chamfer|paint)\b/.test(lower)) return candidates.find((b) => b.id === "cap-bevel") || candidates[0];
+  if (/\b(bevel|chamfer)\b/.test(lower)) return candidates.find((b) => b.id === "cap-bevel") || candidates[0];
+  if (/\b(dot|pattern|mesh|blueprint|paint\s*grid)\b/.test(lower)) return candidates.find((b) => b.id === "cap-paint-grid") || candidates[0];
+  if (/\b(paint)\b/.test(lower)) return candidates.find((b) => b.id === "cap-bevel") || candidates[0];
   if (/\b(highlight|search|selection|range)\b/.test(lower)) return candidates.find((b) => b.id === "cap-highlights") || candidates[0];
   return candidates[0];
 }
@@ -2437,13 +2439,18 @@ export async function designWebPrimitive({
       const rawText = await streamModelText({
         model,
         instructions: [
-          "You prototype proposed HTML/DOM Elements, CSS Layouts, or CSS Capabilities using Chrome's existing substrate (Custom Elements, ElementInternals, ResizeObserver, CSS.registerProperty, CSS.paintWorklet, CSS.highlights, or HTML-in-Canvas layoutsubtree).",
+          "You prototype proposed HTML/DOM Elements, CSS Layouts, or CSS Capabilities using Chrome's REAL modern substrates:",
+          "- For paint/border/background capabilities: register a real CSS.paintWorklet via URL.createObjectURL(new Blob([src], { type: 'application/javascript' })) and CSS.registerProperty (with clean fallback if unavailable).",
+          "- For text/search/syntax highlights: walk text nodes via document.createTreeWalker(root, NodeFilter.SHOW_TEXT), set Range offsets only on text nodes, clear stale highlights, and register priority-ordered CSS.highlights with ::highlight(...) rules.",
+          "- For HTML-in-Canvas effects: use <canvas content=\"drawable\"> with a <div drawable> child, canvas.onpaint, canvas.requestPaint(), and ctx.drawElementImage(...) wrapped in try/catch with a DOM fallback.",
+          "- For layout/DOM elements: use Custom Elements, ElementInternals, ResizeObserver, ARIA semantics, and windowed pools sized cleanly for a 360px+ viewport.",
+          "Listen for the 'wb-cssvar-change' window event so live CSS custom property sliders update immediately.",
           "Return ONLY a valid JSON object (no markdown fences) with keys:",
           "  id (kebab-case), track ('css-layout' | 'dom-element' | 'css-capability'), title, tagName (valid custom element with hyphen or null),",
           "  substrate (short string), proposedSyntax (ideal future CSS or HTML syntax snippet),",
           "  description (1 sentence), limitations (1 sentence noting what differs from native C++),",
           "  cssProperties (array of 2-3 { name, syntax, initialValue, min?, max?, step?, unit? }),",
-          "  sampleHtml (clean HTML without <script>), sampleCss, js (self-contained IIFE using ONLY createElement/textContent/replaceChildren — never assigning raw HTML strings to DOM properties).",
+          "  sampleHtml (rich interactive HTML without <script>), sampleCss, js (self-contained IIFE using ONLY createElement/textContent/replaceChildren — never assigning raw HTML strings to DOM properties).",
         ].join("\n"),
         messages: [
           {

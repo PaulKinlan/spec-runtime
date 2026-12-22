@@ -26,6 +26,7 @@ import { discoverAndMaterializeApi, materializeLazySpec, processHtmlDocument } f
 import { buildLazySpecProxyScript, buildWindowApiProxyScript } from "../src/proxy-shells.js";
 import { STANDALONE_APPS_DIR, startStandaloneServer } from "../src/standalone-server.js";
 import { TransportRouter } from "../src/transports/index.js";
+import { PLATFORM_PRIMITIVE_BLUEPRINTS } from "../src/templates/surface-presets.js";
 import { renderWorkbenchSsrHtml } from "../src/workbench-ssr.js";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -1223,4 +1224,42 @@ test("host RPC logging, Code/Provenance inspector updates, and cross-frame userA
   assert.match(buildSrc, /Reused Live/);
   const studioSrc = fs.readFileSync(path.join(ROOT_DIR, "src/idl-studio.js"), "utf8");
   assert.match(studioSrc, /do not reuse a stale host-\* transport that uses a different mechanism/);
+});
+
+test("PLATFORM_PRIMITIVE_BLUEPRINTS parse cleanly, avoid HTML sinks, and use real Chrome substrates", () => {
+  assert.equal(PLATFORM_PRIMITIVE_BLUEPRINTS.length, 12);
+  const byId = new Map(PLATFORM_PRIMITIVE_BLUEPRINTS.map((bp) => [bp.id, bp]));
+  const sinkRe = new RegExp("\\b(" + ["inner", "outer", "insertAdjacent"].join("|") + ")HTML\\b", "i");
+
+  for (const bp of PLATFORM_PRIMITIVE_BLUEPRINTS) {
+    assert.doesNotThrow(() => new vm.Script(bp.js, { filename: `${bp.id}.js` }), `${bp.id} JS must parse`);
+    assert.equal(sinkRe.test(bp.js), false, `${bp.id} JS must avoid forbidden HTML sinks`);
+    assert.equal(sinkRe.test(bp.sampleHtml), false, `${bp.id} HTML must avoid forbidden HTML sinks`);
+  }
+
+  for (const id of ["cap-squircle", "cap-bevel", "cap-paint-grid"]) {
+    const bp = byId.get(id);
+    assert.ok(bp, `Missing blueprint ${id}`);
+    assert.match(bp.js, /CSS\?\.paintWorklet/);
+    assert.match(bp.js, /registerPaint\(/);
+  }
+
+  const hl = byId.get("cap-highlights");
+  assert.ok(hl, "Missing cap-highlights");
+  assert.match(hl.js, /createTreeWalker/);
+  assert.match(hl.js, /CSS\.highlights/);
+  assert.match(hl.js, /new Highlight\(/);
+
+  for (const id of ["layout-canvas-warp", "elem-canvas-slot"]) {
+    const bp = byId.get(id);
+    assert.ok(bp, `Missing blueprint ${id}`);
+    assert.match(bp.js, /drawElementImage/);
+    assert.match(bp.sampleHtml + bp.js, /drawable/);
+  }
+
+  const vl = byId.get("elem-virtual-list");
+  assert.ok(vl, "Missing elem-virtual-list");
+  assert.match(vl.sampleHtml, /count="100000"/);
+  assert.match(vl.js, /aria-setsize/);
+  assert.equal(PLATFORM_PRIMITIVE_BLUEPRINTS.find((bp) => bp.track === "dom-element")?.id, "elem-virtual-list");
 });
